@@ -2,7 +2,7 @@ import { TASK_TYPES as T, WIDGET_DEFAULT_FIELD } from '../shared/constants.js';
 import { widgetUid } from '../shared/uid.js';
 
 export const SITEKEY_ATTR = 'data-sitekey';
-const SOURCE = { ATTRIBUTE: 'attribute', IFRAME: 'iframe', SCRIPT: 'script', CANVAS: 'canvas' };
+const SOURCE = { ATTRIBUTE: 'attribute', RENDER: 'render', IFRAME: 'iframe', SCRIPT: 'script', CANVAS: 'canvas' };
 
 // Page markers from SPEC §6, ordered by source priority: the first match for a container wins.
 // The "render" source sits between attribute and iframe, but only page-bridge can observe it.
@@ -207,6 +207,19 @@ export function detectWidgets(doc) {
     if (a.container === b.container) return 0;
     return a.container.compareDocumentPosition(b.container) & FOLLOWING ? -1 : 1;
   });
+}
+
+// A widget only page-bridge can see: render(node, {sitekey}) leaves no data-sitekey and the
+// provider creates the response field afterwards, so the profile comes from the intercepted
+// call (SPEC §6: render is a detection source of its own). The uid stays the bridge's — it is
+// the id both worlds use for inject/ack, and a mismatch would drop the token silently.
+export function profileFromRender({ uid, type, siteKey, container }) {
+  const fields = fieldsIn(container, type);
+  const names = [WIDGET_DEFAULT_FIELD[type], ...fields.map((field) => field.name)];
+  const preSolved = fields.some((field) => field.value.trim() !== '');
+  const profile = buildProfile({ type, siteKey, container, source: SOURCE.RENDER },
+    [...new Set(names.filter(Boolean))], siteKey, preSolved);
+  return { ...profile, uid: uid || profile.uid, explicit: true };
 }
 
 export function findResponseField(profile, doc) {

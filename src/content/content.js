@@ -3,8 +3,9 @@ import { DEFAULTS } from '../shared/config.js';
 import {
   BRIDGE, DOM_ATTR, EVENT_NAMES, MSG, PAGE_STATUS, STATE, TASK_TYPES, TIMING,
 } from '../shared/constants.js';
-import { findResponseField, requiresRenderEvidence } from './detectors.js';
+import { findResponseField, profileFromRender, requiresRenderEvidence } from './detectors.js';
 import { startScan } from './observer.js';
+import { containerOfUid } from '../shared/uid.js';
 
 const PAYMENT_SELECTOR = ['card', 'cvv', 'cvc'].map(name => `[name*="${name}" i]`)
   .concat('[autocomplete*="cc-"]').join(',');
@@ -154,6 +155,12 @@ function command(action, entry, extra = {}) {
   }, window.location.origin);
 }
 
+// Стартовый pull: мост объявляет виджет в MAIN мире, где нашего слушателя ещё не было.
+// Без replay() виджет из render() теряется: sitekey живёт только в аргументах render().
+function pullSeen() {
+  window.postMessage({ source: BRIDGE.SRC_CMD, action: BRIDGE.PROBE }, window.location.origin);
+}
+
 function fields(entry) {
   const { container, fieldNames } = entry.profile;
   const scope = container?.isConnected ? container : document;
@@ -192,8 +199,40 @@ function awaitBridge(entry) {
   });
 }
 
+const formOf = entry => entry.profile.container?.closest?.('form') ?? null;
+// Виджет считает решённым, если токен в поле; preSolved страницу не блокирует — его
+// заполнила сама страница.
+const settled = entry => entry.profile.preSolved || SOLVED_EVENT.has(entry.state);
+// Форма уходит одна и со всеми полями: сабмит с пустым полем второго виджета — не
+// решение, поэтому очередь отправки у формы за последним заполнившимся.
+const readyForm = form => [...tracked.values()].every(entry => formOf(entry) !== form || settled(entry));
+
+// Отправили — форма прошла для каждого своего виджета: иначе второй навсегда
+// останется в `injected`, а страница так и не получит `anticaptcha:solved`.
+function passForm(form) {
+  for (const entry of [...tracked.values()]) {
+    if (formOf(entry) !== form) continue;
+    submitted.add(entry.uid);
+    if (entry.state !== STATE.PAGE_PASSED) paint(entry, STATE.PAGE_PASSED);
+    report('submit', entry);
+    emitSolved(entry);
+  }
+}
+
+async function trySubmit(entry) {
+  const form = formOf(entry);
+  if (!form) {
+    emitSolved(entry);
+    return;
+  }
+  if (!readyForm(form)) return;
+  const done = await submitForm(entry).catch(() => false);
+  if (done) passForm(form);
+  else emitSolved(entry);
+}
+
 async function submitForm(entry) {
-  const form = entry.profile.container?.closest?.('form') ?? null;
+  const form = formOf(entry);
   if (!form || form.getAttribute(DOM_ATTR.SUBMITTED) === '1' || entry.pageSubmitted) return false;
   const rules = await readPolicy();
   // Нет ответа от фона — не знаем, разрешён ли авто-сабмит: оставляем поле
@@ -222,16 +261,7 @@ async function applyToken(entry, value, taskId) {
   report('inject', entry, error);
   const rules = await readPolicy();
   const delay = Math.max(0, rules?.submit_delay_ms ?? DEFAULTS.submit_delay_ms);
-  setTimeout(() => {
-    const finish = done => {
-      if (done) {
-        paint(entry, STATE.PAGE_PASSED);
-        report('submit', entry);
-      }
-      emitSolved(entry);
-    };
-    submitForm(entry).then(finish, () => finish(false));
-  }, delay);
+  setTimeout(() => void trySubmit(entry), delay);
 }
 
 async function enqueue(entry, { expiredTaskId = null, manual = false } = {}) {
@@ -250,6 +280,21 @@ async function enqueue(entry, { expiredTaskId = null, manual = false } = {}) {
   }
   entry.taskId = result.task.taskId;
   paint(entry, result.task.state || STATE.QUEUED);
+}
+
+// MAIN-мир перехватил render(), а детектор такой контейнер не увидел: у явной
+// отрисовки нет ни data-sitekey, ни поля ответа — их создаёт провайдер. Профиль
+// собираем по перехвату (SPEC §6: render — самостоятельный источник детекции).
+async function adoptRendered(data) {
+  const container = containerOfUid(data.uid);
+  if (!container?.isConnected || !data.siteKey || tracked.has(data.uid)) return;
+  const profile = profileFromRender({ ...data, container });
+  const entry = shape(profile);
+  entry.hasCallback = data.hasCallback === true;
+  tracked.set(entry.uid, entry);
+  paint(entry, STATE.DETECTED);
+  if (profile.preSolved || profile.type === TASK_TYPES.IMAGE_TEXT) return;
+  await enqueue(entry);
 }
 
 // Провайдер сбрасывает поле при истечении токена, и это единственный видимый
@@ -315,7 +360,11 @@ function onBridgeEvent(data) {
   if (data.event !== BRIDGE.EVT_WIDGET_SEEN) return;
   const uid = tracked.has(data.uid) ? data.uid : waiting.get(keyOf(data));
   const entry = uid && tracked.get(uid);
-  if (!entry) return;
+  if (!entry) {
+    // Перехват увидел то, чего детектор не нашёл: явный render без атрибутов.
+    void adoptRendered(data);
+    return;
+  }
   entry.hasCallback = data.hasCallback === true;
   waiting.delete(keyOf(data));
   if (!entry.taskId && requiresRenderEvidence(entry.profile)) void enqueue(entry);
@@ -377,6 +426,7 @@ document.addEventListener('submit', event => {
 
 function start() {
   scan = startScan(document, onDetected);
+  pullSeen();
   void readPolicy();
 }
 

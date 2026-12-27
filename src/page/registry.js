@@ -31,6 +31,8 @@ const SCRIPT_HOSTS = [
   [/(^|\.)hcaptcha\.com$/, T.HCAPTCHA],
   [/^challenges\.cloudflare\.com$/, T.TURNSTILE],
 ];
+// Кому разрешено поставить в window заглушку до присваивания API (см. pretrap).
+const PRETRAP = ['hcaptcha', 'turnstile'];
 
 const typeOfUid = uid => String(uid || '').split(':')[0];
 const failure = error => ({ ok: false, state: STATE.FAILED, error });
@@ -45,6 +47,8 @@ export function createRegistry({ win, doc, log = () => {}, onSeen = () => {} }) 
   const hooks = new WeakMap(); // оригинал → обёртка
   const hooked = new WeakSet();
   const trapped = new WeakSet();
+  const watched = new Set(); // имя глобала, под которым уже стоит наша обвязка
+  const scripted = new Set(); // имена провайдеров, чей api.js виден в DOM
   const v3Seen = new Map();
   const v3Pending = new Map();
   const later = win.setTimeout.bind(win);
@@ -102,6 +106,67 @@ export function createRegistry({ win, doc, log = () => {}, onSeen = () => {} }) 
       guard(() => trap(provider, 'enterprise', next => hookProvider(next, name)));
     }
     return provider;
+  }
+
+  // Обвязка готового объекта провайдера плюс аксессор на случай, что провайдер его заменит
+  // (повторная загрузка api.js, upgrade-путь).
+  function wrapGlobal(name, value) {
+    if (watched.has(name)) return;
+    watched.add(name);
+    guard(() => hookProvider(value, name));
+    guard(() => trap(win, name, next => hookProvider(next, name)));
+  }
+
+  // Аксессор ставится ДО присваивания: api.js присваивает глобал в своём исполнении, а
+  // onload страницы вызывает render() следующим тиком (у Cloudflare — setTimeout(0) ещё до
+  // присваивания), поэтому событие load у скрипта приходит слишком поздно — виджет уже
+  // отрендерен, а sitekey и колбэки живут только в аргументах render.
+  //
+  // Заглушка — detached Element без методов. Она обязана проходить проверку самого загрузчика:
+  //   Cloudflare: Zt = 'turnstile' in window && !Iu(xt) && !I(xt,Element) && !I(xt,HTMLCollection);
+  //     при Zt истино пишется «Turnstile already has been loaded» и объект НЕ присваивается,
+  //     поэтому own-свойство со значением undefined ломало виджет. Element даёт Zt = false.
+  //   hCaptcha: a = !(!window.hcaptcha || !window.hcaptcha.render) — без .render считаем
+  //     «API ещё нет», присваивание безусловное.
+  //   grecaptcha — НЕ заглушаем: api.js делает `window.grecaptcha = window.grecaptcha || {}`
+  //     и дописывает методы в тот же объект, так что Element остался бы вместо API. Там хватает
+  //     wrapGlobal по мутации: stub Google сам добавляет скрипт, а настоящий API приходит по сети.
+  function pretrap(name) {
+    if (!PRETRAP.includes(name) || watched.has(name) || !scripted.has(name)) return;
+    const found = Object.getOwnPropertyDescriptor(win, name);
+    if (found?.get || (found && !found.configurable)) return;
+    if (found?.value) return wrapGlobal(name, found.value);
+    const stub = guard(() => doc.createElement('div'));
+    if (!stub) return;
+    let value = stub;
+    if (guard(() => Object.defineProperty(win, name, {
+      configurable: true,
+      enumerable: found ? found.enumerable : true,
+      get: () => value,
+      set: next => { value = hookProvider(next, name); },
+    })) === undefined) return;
+    watched.add(name);
+  }
+
+  // Точка синхронизации: install, загрузка скрипта провайдера, мутации DOM, replay.
+  function syncGlobals() {
+    for (const name of Object.keys(PROVIDERS)) {
+      if (watched.has(name)) continue;
+      const current = guard(() => win[name]);
+      if (current) wrapGlobal(name, current);
+      else pretrap(name);
+    }
+  }
+
+  // Хост api.js → имя глобала: SCRIPT_HOSTS хранит типы, а обвязка привязана к имени.
+  function providerOf(hostname) {
+    const type = SCRIPT_HOSTS.find(([pattern]) => pattern.test(hostname))?.[1];
+    return type && Object.keys(PROVIDERS).find(name => PROVIDERS[name] === type);
+  }
+
+  function providerScript(script) {
+    if (!URL.canParse(script.src)) return false;
+    return Boolean(providerOf(new URL(script.src).hostname));
   }
 
   // hCaptcha и Turnstile могут поставить себя и в window.grecaptcha: тип определяет владелец.
@@ -226,8 +291,14 @@ export function createRegistry({ win, doc, log = () => {}, onSeen = () => {} }) 
   function noteScript(script) {
     if (!URL.canParse(script.src)) return;
     const { hostname, searchParams } = new URL(script.src);
-    const type = SCRIPT_HOSTS.find(([pattern]) => pattern.test(hostname))?.[1];
-    if (type && searchParams.get('onload')) loaders[type] = searchParams.get('onload');
+    const name = providerOf(hostname);
+    if (!name) return;
+    scripted.add(name);
+    const onload = searchParams.get('onload');
+    if (onload) loaders[PROVIDERS[name]] = onload;
+    // Аксессор ставим сразу, а не в следующем syncGlobals: scan вызывается из install и из
+    // колбэка мутаций, то есть до исполнения только что найденного скрипта.
+    pretrap(name);
   }
 
   function scan(node) {
@@ -239,6 +310,7 @@ export function createRegistry({ win, doc, log = () => {}, onSeen = () => {} }) 
   }
 
   function onMutations(records) {
+    syncGlobals();
     for (const { type, target, addedNodes } of records) {
       if (type === 'attributes') adopt(target);
       else addedNodes.forEach(scan);
@@ -438,7 +510,12 @@ export function createRegistry({ win, doc, log = () => {}, onSeen = () => {} }) 
     install() {
       if (installed) return;
       installed = true;
-      for (const name of Object.keys(PROVIDERS)) guard(() => trap(win, name, next => hookProvider(next, name)));
+      syncGlobals();
+      // Capture на document: load скрипта не всплывает, но по capture долетает
+      // до document в любом DOM; на window в jsdom он не приходит вовсе.
+      guard(() => doc.addEventListener('load', event => {
+        if (event.target?.localName === 'script' && providerScript(event.target)) syncGlobals();
+      }, true));
       for (const name of ['alert', 'confirm']) guard(() => trap(win, name, fn => hook(fn, onDialog)));
       guard(() => {
         new win.MutationObserver(records => guard(() => onMutations(records))).observe(doc, {
@@ -461,6 +538,7 @@ export function createRegistry({ win, doc, log = () => {}, onSeen = () => {} }) 
     }),
     // content стартует позже render: повторяем ему всё, что он пропустил, или один виджет.
     replay(uid) {
+      syncGlobals();
       if (uid === undefined) {
         for (const entry of live()) if (entry.confirmed) announce(entry);
         for (const pair of v3Seen.values()) announceV3(pair);

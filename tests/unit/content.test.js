@@ -113,6 +113,14 @@ test('маркеры установки, версия и агрегатный с
   assert.equal(detections().length, 1);
 });
 
+// Перехват объявляет виджет в MAIN мире, где слушателя content ещё не было; единственная
+// страховка — попросить replay() при старте, иначе render-only виджет теряется молча.
+test('на старте content просит replay подтверждённых виджетов', async () => {
+  const { commands } = await load('<p>капчи нет</p>');
+  assert.deepEqual(commands.filter(({ action }) => action === 'probe'),
+    [{ source: 'anticaptcha-cmd', action: 'probe' }]);
+});
+
 test('wire-профиль уходит в очередь без DOM-узла, контейнер помечен', async () => {
   const { detections, seen } = await load(FORM);
   const { payload } = detections()[0];
@@ -275,6 +283,55 @@ test('keepalive будит фон, пока задача не решена, и �
   await ctx.deliver({ widgetUid: uid, taskId: 'task-1', state: 'failed' }, 'task-update');
   await settle();
   assert.equal(ctx.seen().getAttribute('data-anticaptcha-state'), 'failed');
+});
+
+test('явный render без атрибутов: профиль приходит из перехвата моста', async () => {
+  const markup = '<form><div id="widget"></div><button type="submit">go</button></form>';
+  const ctx = await load(markup, { config: { auto_submit: true, submit_delay_ms: 0 }, markup: '#widget' });
+  assert.deepEqual(ctx.detections(), [], 'у контейнера нет ни атрибута, ни поля — детектор молчит');
+  evt(ctx.win, {
+    event: 'widget-seen', uid: 'hcaptcha:10000000:0-0', type: 'hcaptcha',
+    siteKey: '10000000-ffff-ffff-ffff-000000000001', hasCallback: true,
+  });
+  await settle(20);
+  const created = ctx.detections();
+  assert.equal(created.length, 1, 'перехват render — самостоятельный источник детекции');
+  const { payload } = created[0];
+  assert.equal(payload.widgetUid, 'hcaptcha:10000000:0-0');
+  assert.equal(payload.type, 'hcaptcha');
+  assert.equal(payload.source, 'render');
+  assert.equal(payload.explicit, true);
+  assert.deepEqual(payload.fieldNames, ['h-captcha-response']);
+  assert.equal(ctx.seen().getAttribute('data-anticaptcha-widget'), 'hcaptcha');
+  assert.equal(ctx.seen().getAttribute('data-anticaptcha-state'), 'queued');
+});
+
+test('форма уходит один раз и только когда заполнены все её виджеты', async () => {
+  const pair = `<form><div class="cf-turnstile" data-sitekey="${KEY}">
+      <input name="cf-turnstile-response-a"></div>
+    <div class="cf-turnstile" data-sitekey="${KEY.slice(0, 8)}BBBB">
+      <input name="cf-turnstile-response-b"></div>
+    <button type="submit">go</button></form>`;
+  const ctx = await load(pair, { config: { auto_submit: true, submit_delay_ms: 0 }, markup: '.cf-turnstile' });
+  const form = ctx.win.document.querySelector('form');
+  let submits = 0;
+  form.requestSubmit = () => { submits += 1; };
+  const [first, second] = ctx.detections().map(message => message.payload.widgetUid);
+  assert.equal(ctx.detections().length, 2, 'uid различает два контейнера одного ключа');
+  await ctx.deliver({ widgetUid: first, taskId: 'task-1', token: TOKEN });
+  await settle(20);
+  assert.equal(submits, 0, 'второе поле ещё пустое — форма не уходит');
+  assert.equal(ctx.win.document.querySelectorAll('.cf-turnstile')[0]
+    .getAttribute('data-anticaptcha-state'), 'injected');
+  await ctx.deliver({ widgetUid: second, taskId: 'task-2', token: `${TOKEN}B` });
+  await settle(20);
+  assert.equal(submits, 1, 'одна отправка на форму');
+  const states = [...ctx.win.document.querySelectorAll('.cf-turnstile')]
+    .map(node => node.getAttribute('data-anticaptcha-state'));
+  assert.deepEqual(states, ['solved', 'solved'], 'оба виджета отчитаны решёнными');
+  const values = [...form.querySelectorAll('[name^="cf-turnstile-response"]')].map(field => field.value);
+  assert.deepEqual(values, [TOKEN, `${TOKEN}B`], 'у каждого поля свой токен');
+  assert.equal(form.getAttribute('data-anticaptcha-submitted'), '1');
 });
 
 test('сброшенное провайдером поле считается истечением токена', async () => {

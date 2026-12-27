@@ -45,6 +45,23 @@ function provider(doc, type, { firstId = 0 } = {}) {
   };
 }
 
+// Провайдер приходит так же, как через api.js: глобал присвоен, скрипт провайдера
+// загружен. Свой глобал мост в window не создаёт: для загрузчика Cloudflare
+// `'turnstile' in window` означает «уже загружено», и он отказывается ставить объект.
+function apiLoad(win, name, obj) {
+  const src = {
+    grecaptcha: 'https://www.google.com/recaptcha/api.js',
+    hcaptcha: 'https://js.hcaptcha.com/1/api.js',
+    turnstile: 'https://challenges.cloudflare.com/turnstile/v0/api.js',
+  }[name];
+  const el = win.document.createElement('script');
+  el.src = src;
+  win.document.head.append(el);
+  win[name] = obj;
+  el.dispatchEvent(new win.Event('load'));
+  return obj;
+}
+
 function fakeClock(win) {
   let now = 0;
   const timers = [];
@@ -68,7 +85,7 @@ function fakeClock(win) {
 for (const [name, type] of [['grecaptcha', T.RECAPTCHA_V2], ['hcaptcha', T.HCAPTCHA], ['turnstile', T.TURNSTILE]]) {
   test(`${name}: два render → два uid, токен попадает в свой контейнер`, t => {
     const { win, doc, registry, seen, $ } = page(t, '<div id="a"></div><div id="b"></div>');
-    win[name] = provider(doc, type);
+    apiLoad(win, name, provider(doc, type));
     const got = [];
     for (const id of ['a', 'b']) {
       win[name].render($(id), { sitekey: KEY, callback(token) { got.push([id, token, this]); } });
@@ -91,7 +108,7 @@ for (const [name, type] of [['grecaptcha', T.RECAPTCHA_V2], ['hcaptcha', T.HCAPT
 
 test('обёртка сохраняет this, аргументы, результат и исключение провайдера', t => {
   const { win, doc, registry, seen, $ } = page(t, '<div id="a"></div>');
-  win.turnstile = provider(doc, T.TURNSTILE, { firstId: 7 });
+  apiLoad(win, 'turnstile', provider(doc, T.TURNSTILE, { firstId: 7 }));
   const params = { sitekey: KEY };
   assert.equal(win.turnstile.render('#a', params), 'w7');
   const [call] = win.turnstile.calls.render;
@@ -102,14 +119,49 @@ test('обёртка сохраняет this, аргументы, результ
   assert.equal(registry.describe(seen[0].uid).container, $('a'));
 
   const boom = new Error('boom');
-  win.hcaptcha = { render() { throw boom; } };
+  apiLoad(win, 'hcaptcha', { render() { throw boom; } });
   assert.throws(() => win.hcaptcha.render($('a'), { sitekey: KEY }), error => error === boom);
   assert.equal(seen.length, 1);
 });
 
+// Регрессия на живой e2e: Cloudflare присваивает глобал внутри исполнения api.js, а onload
+// страницы вызывает render() следующим тиком (у api.js это setTimeout(0)), поэтому перехват
+// обязан стоять ДО присваивания — событие load у скрипта на это опаздывает.
+test('api.js в разметке: перехват готов до присваивания глобала и до первого render', async t => {
+  const { win, doc, seen, $ } = page(t, `<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&amp;onload=cb"></script><div id="a"></div>`);
+  // Глобалы без api.js мост не создаёт: страница не должна принять заглушку за провайдер.
+  assert.equal(win.hcaptcha, undefined);
+  assert.equal(win.grecaptcha, undefined);
+  // Заглушка — Element без методов: проверку загрузчика `'turnstile' in window &&
+  // !I(xt,Element)` она проходит как «API ещё нет», и api.js штатно присваивает объект.
+  assert.ok(win.turnstile instanceof win.Element);
+  assert.equal(win.turnstile.render, undefined);
+  win.turnstile = provider(doc, T.TURNSTILE);
+  await new Promise(resolve => win.setTimeout(resolve, 0));
+  win.turnstile.render($('a'), { sitekey: KEY });
+  assert.equal(seen.length, 1);
+  assert.deepEqual({ type: seen[0].type, siteKey: seen[0].siteKey }, { type: T.TURNSTILE, siteKey: KEY });
+});
+
+// Стартовый pull content (BRIDGE.PROBE) полагается на это: подтверждённый виджет обязан
+// объявляться повторно, иначе событие, ушедшее до подписки изолированного мира, потеряно.
+test('replay объявляет подтверждённые виджеты заново', t => {
+  const { win, doc, registry, seen, $ } = page(t, '<div id="a"></div>');
+  apiLoad(win, 'turnstile', provider(doc, T.TURNSTILE));
+  win.turnstile.render($('a'), { sitekey: KEY });
+  const [first] = seen;
+  assert.equal(seen.length, 1);
+  seen.length = 0;
+  registry.replay();
+  assert.deepEqual(seen, [first]);
+  seen.length = 0;
+  registry.replay(first.uid);
+  assert.deepEqual(seen, [first]);
+});
+
 test('неудачный render (undefined) не подтверждает виджет', t => {
   const { win, registry, seen, $ } = page(t, '<div id="a"></div>');
-  win.turnstile = { render: () => undefined };
+  apiLoad(win, 'turnstile', { render: () => undefined });
   win.turnstile.render($('a'), { sitekey: KEY });
   assert.deepEqual(seen, []);
   assert.equal(registry.seen(widgetUid(T.TURNSTILE, KEY, $('a'))), false);
@@ -122,7 +174,7 @@ test('провайдер до install, после него и достроенн
 
   const { win, doc, seen, $ } = page(t, '<div id="a"></div><div id="b"></div>');
   assert.equal(win.grecaptcha, undefined);
-  win.grecaptcha = { ready() {} }; // заглушка api.js: методы приходят позже
+  apiLoad(win, 'grecaptcha', { ready() {} }); // заглушка api.js: методы приходят позже
   Object.assign(win.grecaptcha, { render: provider(doc, T.RECAPTCHA_V2).render });
   win.grecaptcha.enterprise = {};
   win.grecaptcha.enterprise.render = provider(doc, T.RECAPTCHA_V2).render;
@@ -130,8 +182,8 @@ test('провайдер до install, после него и достроенн
   win.grecaptcha.enterprise.render('b', { sitekey: KEY });
   assert.deepEqual(seen.map(w => w.uid), ['a', 'b'].map(id => widgetUid(T.RECAPTCHA_V2, KEY, $(id))));
 
-  win.hcaptcha = provider(doc, T.HCAPTCHA);
-  win.hcaptcha = provider(doc, T.HCAPTCHA); // повторная загрузка скрипта
+  apiLoad(win, 'hcaptcha', provider(doc, T.HCAPTCHA));
+  apiLoad(win, 'hcaptcha', provider(doc, T.HCAPTCHA)); // повторная загрузка скрипта
   win.hcaptcha.render($('a'), { sitekey: KEY });
   assert.equal(seen.length, 3);
 });
@@ -139,15 +191,15 @@ test('провайдер до install, после него и достроенн
 test('hCaptcha в window.grecaptcha остаётся hCaptcha', t => {
   const { win, doc, seen } = page(t, '<div id="a"></div>');
   const shared = provider(doc, T.HCAPTCHA);
-  win.grecaptcha = shared;
-  win.hcaptcha = shared;
+  apiLoad(win, 'grecaptcha', shared);
+  apiLoad(win, 'hcaptcha', shared);
   win.grecaptcha.render('a', { sitekey: KEY });
   assert.equal(seen[0].type, T.HCAPTCHA);
 });
 
 test('контейнер вне документа объявляется после вставки', async t => {
   const { win, doc, registry, seen } = page(t);
-  win.turnstile = provider(doc, T.TURNSTILE);
+  apiLoad(win, 'turnstile', provider(doc, T.TURNSTILE));
   const el = doc.createElement('div');
   win.turnstile.render(el, { sitekey: KEY });
   assert.deepEqual(seen, []);
@@ -159,7 +211,7 @@ test('контейнер вне документа объявляется пос
 
 test('uid, названный content, переживает сдвиг разметки', t => {
   const { win, doc, registry, seen, $ } = page(t, '<div id="a"></div><div id="b"></div>');
-  win.turnstile = provider(doc, T.TURNSTILE);
+  apiLoad(win, 'turnstile', provider(doc, T.TURNSTILE));
   for (const id of ['a', 'b']) win.turnstile.render($(id), { sitekey: KEY });
   const [a, b] = seen.map(w => w.uid);
   doc.body.prepend(doc.createElement('header'));
@@ -214,7 +266,7 @@ test('onload= скрипта попадает в реестр, но токен �
     + '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&amp;onload=onApi"></script>');
   let loads = 0;
   win.onApi = () => { loads += 1; };
-  win.turnstile = provider(doc, T.TURNSTILE);
+  apiLoad(win, 'turnstile', provider(doc, T.TURNSTILE));
   win.turnstile.render($('a'), { sitekey: KEY });
   assert.equal(registry.describe(seen[0].uid).handlers.onload, win.onApi);
   registry.inject(seen[0].uid, TOKEN);
@@ -223,7 +275,7 @@ test('onload= скрипта попадает в реестр, но токен �
 
 test('ошибка колбэка: ok, injected_with_error, токен не утёк в ошибку и лог', t => {
   const { win, doc, registry, seen, logs, $ } = page(t, '<div id="a"></div><div id="b"></div>');
-  win.turnstile = provider(doc, T.TURNSTILE);
+  apiLoad(win, 'turnstile', provider(doc, T.TURNSTILE));
   win.turnstile.render($('a'), { sitekey: KEY, callback(token) { throw new Error(`bad ${token}`); } });
   win.turnstile.render($('b'), { sitekey: KEY, callback: 'noSuchFunction' });
   const threw = registry.inject(seen[0].uid, TOKEN);
@@ -257,7 +309,7 @@ test('input и change всплывают по одному разу, поле к
   for (const type of ['input', 'change']) {
     $('f').addEventListener(type, e => events.push([e.type, e.bubbles, e.target.value]));
   }
-  win.hcaptcha = provider(doc, T.HCAPTCHA);
+  apiLoad(win, 'hcaptcha', provider(doc, T.HCAPTCHA));
   win.hcaptcha.render('a', { sitekey: KEY, callback: () => events.push(['callback']) });
   registry.inject(seen[0].uid, TOKEN);
   assert.deepEqual(events, [['input', true, TOKEN], ['change', true, TOKEN], ['callback']]);
@@ -299,7 +351,7 @@ test('фикстура two-widgets: оба implicit-виджета получа�
 
 test('reset зовёт провайдера с id виджета и разрешает повторную инъекцию', t => {
   const { win, doc, registry, seen, $ } = page(t, '<div id="a"></div><div id="b"></div>');
-  win.grecaptcha = provider(doc, T.RECAPTCHA_V2);
+  apiLoad(win, 'grecaptcha', provider(doc, T.RECAPTCHA_V2));
   const calls = [];
   for (const id of ['a', 'b']) win.grecaptcha.render(id, { sitekey: KEY, callback: token => calls.push([id, token]) });
   for (const { uid } of seen) registry.inject(uid, TOKEN);
@@ -315,7 +367,7 @@ test('reset implicit-виджета без id: один на странице �
   const widget = `<div class="g-recaptcha" data-sitekey="${KEY}"><textarea name="g-recaptcha-response"></textarea></div>`;
   for (const count of [1, 2]) {
     const { win, doc, registry } = page(t, widget.repeat(count));
-    win.grecaptcha = provider(doc, T.RECAPTCHA_V2);
+    apiLoad(win, 'grecaptcha', provider(doc, T.RECAPTCHA_V2));
     const result = registry.reset(detectWidgets(doc).at(-1).uid);
     assert.equal(result.error, count === 1 ? null : INJECT_ERROR.NO_WIDGET_ID);
     assert.deepEqual(win.grecaptcha.calls.reset, count === 1 ? [[]] : []);
@@ -326,9 +378,9 @@ function v3Page(t, { enabled = true } = {}) {
   let advance;
   const ctx = page(t, '', { before: win => { advance = fakeClock(win); } });
   const native = [];
-  ctx.win.grecaptcha = {
+  apiLoad(ctx.win, 'grecaptcha', {
     execute: (...args) => new Promise((resolve, reject) => { native.push({ args, resolve, reject }); }),
-  };
+  });
   if (enabled) ctx.registry.enableV3();
   const execute = (action = 'login') => ctx.win.grecaptcha.execute(V3_KEY, { action });
   return { ...ctx, native, advance, execute, uid: `${T.RECAPTCHA_V3}:6LeIxAcT:` };
@@ -468,7 +520,7 @@ function bridgePage(t, body) {
 
 test('мост: команды и события протокола', async t => {
   const { win, doc, sent, post, command } = bridgePage(t, '<div id="a"></div>');
-  win.turnstile = provider(doc, T.TURNSTILE);
+  apiLoad(win, 'turnstile', provider(doc, T.TURNSTILE));
   win.turnstile.render('#a', { sitekey: KEY, callback() {} });
   const uid = widgetUid(T.TURNSTILE, KEY, doc.getElementById('a'));
   const widgetSeen = {
@@ -487,7 +539,7 @@ test('мост: команды и события протокола', async t =>
   assert.deepEqual(post(command(CMD_RESET, { uid })), [result(CMD_RESET, { ok: true, state: STATE.IDLE, error: null })]);
   assert.equal(doc.querySelector('input').value, '');
 
-  win.grecaptcha = { execute: () => new Promise(() => {}) };
+  apiLoad(win, 'grecaptcha', { execute: () => new Promise(() => {}) });
   post(command(CMD_ENABLE_V3));
   const promise = win.grecaptcha.execute(V3_KEY, { action: 'login' });
   assert.equal(win.grecaptcha.execute(V3_KEY, { action: 'login' }), promise);
@@ -499,7 +551,7 @@ test('мост: команды и события протокола', async t =>
 test('мост: чужой source/origin, solve и битые команды не меняют ничего', t => {
   const { win, doc, sent, post, command } = bridgePage(t, '<div id="a"></div>');
   let calls = 0;
-  win.turnstile = provider(doc, T.TURNSTILE);
+  apiLoad(win, 'turnstile', provider(doc, T.TURNSTILE));
   win.turnstile.render('#a', { sitekey: KEY, callback() { calls += 1; } });
   const { uid } = sent[0].data;
   const inject = command(BRIDGE.INJECT, { uid, token: TOKEN });
