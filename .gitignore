@@ -13,3 +13,6 @@ config/local.config.json
 .env
 config/ac-extension.config.js
 config/ac-extension.config.json
+
+# временные профили и копии сборки с baked-ключом
+tests/e2e/.tmp/
