@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>two-widgets</title>
+  <script>
+    function mark(name, widget, token) {
+      var result = document.getElementById('fixture-result');
+      [name, name + '-' + widget].forEach(function (key) {
+        var count = Number(result.getAttribute('data-' + key + '-count') || 0) + 1;
+        result.setAttribute('data-' + key, '1');
+        result.setAttribute('data-' + key + '-count', String(count));
+      });
+      if (token) result.setAttribute('data-token-' + widget, String(token).slice(0, 8) + '…');
+    }
+    function onFixtureTokenA(token) { mark('callback', 'a', token); }
+    function onFixtureErrorA() { mark('error-callback', 'a'); }
+    function onFixtureExpiredA() { mark('expired-callback', 'a'); }
+    function onFixtureTokenB(token) { mark('callback', 'b', token); }
+    function onFixtureErrorB() { mark('error-callback', 'b'); }
+    function onFixtureExpiredB() { mark('expired-callback', 'b'); }
+  </script>
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+</head>
+<body data-fixture="two-widgets">
+  <!--
+    site_key одинаковый: виджеты различает только место в DOM, поэтому поле надо
+    брать из своего контейнера, а widgetUid обязан учитывать путь.
+    data-response-field-name задаёт то же имя полю, которое создаёт провайдер.
+  -->
+  <form id="fixture-form" method="post" action="/submitted">
+    <section id="block-a">
+      <div class="cf-turnstile"
+           data-sitekey="1x00000000000000000000AA"
+           data-execution="execute"
+           data-response-field-name="cf-turnstile-response-a"
+           data-callback="onFixtureTokenA"
+           data-error-callback="onFixtureErrorA"
+           data-expired-callback="onFixtureExpiredA">
+        <input type="hidden" name="cf-turnstile-response-a" value="">
+      </div>
+    </section>
+    <section id="block-b">
+      <div class="cf-turnstile"
+           data-sitekey="1x00000000000000000000AA"
+           data-execution="execute"
+           data-response-field-name="cf-turnstile-response-b"
+           data-callback="onFixtureTokenB"
+           data-error-callback="onFixtureErrorB"
+           data-expired-callback="onFixtureExpiredB">
+        <input type="hidden" name="cf-turnstile-response-b" value="">
+      </div>
+    </section>
+    <button type="submit">Отправить</button>
+    <output id="fixture-result"></output>
+  </form>
+</body>
+</html>

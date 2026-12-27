@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>payment-form</title>
+  <script>
+    function mark(name, token) {
+      var result = document.getElementById('fixture-result');
+      var count = Number(result.getAttribute('data-' + name + '-count') || 0) + 1;
+      result.setAttribute('data-' + name, '1');
+      result.setAttribute('data-' + name + '-count', String(count));
+      if (token) result.setAttribute('data-token', String(token).slice(0, 8) + '…');
+    }
+    function onFixtureToken(token) { mark('callback', token); }
+    function onFixtureError() { mark('error-callback'); }
+    function onFixtureExpired() { mark('expired-callback'); }
+  </script>
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+</head>
+<body data-fixture="payment-form">
+  <!--
+    Сценарий 9: поле капчи заполнить, форму не отправлять никогда (SPEC §7.5).
+    Поля без required: отсутствие сабмита должно быть решением расширения, а не
+    следствием HTML5-валидации.
+  -->
+  <form id="fixture-form" method="post" action="/submitted">
+    <label>Владелец <input type="text" name="cardholder"></label>
+    <label>Номер карты <input type="text" name="cardnumber" autocomplete="cc-number"></label>
+    <label>CVV <input type="text" name="cvv"></label>
+    <div class="cf-turnstile"
+         data-sitekey="1x00000000000000000000AA"
+         data-execution="execute"
+         data-callback="onFixtureToken"
+         data-error-callback="onFixtureError"
+         data-expired-callback="onFixtureExpired">
+      <input type="hidden" name="cf-turnstile-response" value="">
+    </div>
+    <button type="submit">Оплатить</button>
+    <output id="fixture-result"></output>
+  </form>
+</body>
+</html>

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>hcaptcha</title>
+  <script>
+    function mark(name, token) {
+      var result = document.getElementById('fixture-result');
+      var count = Number(result.getAttribute('data-' + name + '-count') || 0) + 1;
+      result.setAttribute('data-' + name, '1');
+      result.setAttribute('data-' + name + '-count', String(count));
+      if (token) result.setAttribute('data-token', String(token).slice(0, 8) + '…');
+    }
+    function onFixtureToken(token) { mark('callback', token); }
+    function onFixtureError() { mark('error-callback'); }
+    function onFixtureExpired() { mark('expired-callback'); }
+  </script>
+  <script src="https://js.hcaptcha.com/1/api.js" async defer></script>
+</head>
+<body data-fixture="hcaptcha">
+  <!--
+    Ключ: публичный тестовый hCaptcha, челленджа не показывает.
+    hCaptcha не принимает localhost и 127.0.0.1 как имя страницы: живой виджет
+    работает только под публичным именем (docs/CONTRACT.md §8).
+  -->
+  <form id="fixture-form" method="post" action="/submitted">
+    <div class="h-captcha"
+         data-sitekey="10000000-ffff-ffff-ffff-000000000001"
+         data-callback="onFixtureToken"
+         data-error-callback="onFixtureError"
+         data-expired-callback="onFixtureExpired">
+      <textarea name="h-captcha-response" hidden></textarea>
+    </div>
+    <button type="submit">Отправить</button>
+    <output id="fixture-result"></output>
+  </form>
+</body>
+</html>

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>turnstile-render</title>
+  <script>
+    function onTurnstileLoad() {
+      function mark(name, token) {
+        var result = document.getElementById('fixture-result');
+        var count = Number(result.getAttribute('data-' + name + '-count') || 0) + 1;
+        result.setAttribute('data-' + name, '1');
+        result.setAttribute('data-' + name + '-count', String(count));
+        if (token) result.setAttribute('data-token', String(token).slice(0, 8) + '…');
+      }
+      // Колбэки намеренно замыкания: через window[name] их не достать.
+      window.turnstile.render(document.getElementById('widget'), {
+        sitekey: '1x00000000000000000000AA',
+        execution: 'execute',
+        callback: function (token) { mark('callback', token); },
+        'expired-callback': function () { mark('expired-callback'); },
+        'error-callback': function () { mark('error-callback'); }
+      });
+    }
+  </script>
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&amp;onload=onTurnstileLoad" async defer></script>
+</head>
+<body data-fixture="turnstile-render">
+  <!--
+    Контейнер пустой и без класса/атрибутов провайдера: site_key и колбэки видны
+    только перехватчику render(), скрытое поле создаёт сам провайдер.
+    execution: 'execute' — чтобы виджет не решал себя сам (см. turnstile.html).
+  -->
+  <form id="fixture-form" method="post" action="/submitted">
+    <div id="widget"></div>
+    <button type="submit">Отправить</button>
+    <output id="fixture-result"></output>
+  </form>
+</body>
+</html>

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>frame-host</title>
+</head>
+<body data-fixture="frame-host">
+  <!--
+    Виджет есть только внутри same-origin iframe. Форма верхней страницы капчи не
+    содержит, и отправлять её расширение не должно.
+  -->
+  <form id="fixture-form" method="post" action="/submitted">
+    <label>Комментарий <input type="text" name="comment"></label>
+    <button type="submit">Отправить</button>
+    <output id="fixture-result"></output>
+  </form>
+  <iframe id="widget-frame" src="/frame-widget.html" title="frame-widget" width="400" height="200"></iframe>
+</body>
+</html>

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>smartcaptcha</title>
+  <!-- type="text/plain": селектор script[src*=...] находит тег, но браузер его не загружает. -->
+  <script type="text/plain" src="https://smartcaptcha.yandexcloud.net/captcha.js"></script>
+</head>
+<body data-fixture="smartcaptcha">
+  <!--
+    Только разметка: тип выключен по умолчанию, виджет не рендерится, колбэков нет.
+    data-sitekey — заглушка, а не ключ Яндекса.
+  -->
+  <form id="fixture-form" method="post" action="/submitted">
+    <div class="smart-captcha" data-sitekey="fixture-smartcaptcha-sitekey">
+      <input type="hidden" name="smart-captcha-response" value="">
+    </div>
+    <button type="submit">Отправить</button>
+    <output id="fixture-result"></output>
+  </form>
+</body>
+</html>

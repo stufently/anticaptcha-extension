@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>recaptcha-v2</title>
+  <script>
+    function mark(name, token) {
+      var result = document.getElementById('fixture-result');
+      var count = Number(result.getAttribute('data-' + name + '-count') || 0) + 1;
+      result.setAttribute('data-' + name, '1');
+      result.setAttribute('data-' + name + '-count', String(count));
+      if (token) result.setAttribute('data-token', String(token).slice(0, 8) + '…');
+    }
+    function onFixtureToken(token) { mark('callback', token); }
+    function onFixtureError() { mark('error-callback'); }
+    function onFixtureExpired() { mark('expired-callback'); }
+  </script>
+  <script src="https://www.google.com/recaptcha/api.js" async defer></script>
+</head>
+<body data-fixture="recaptcha-v2">
+  <!--
+    Годится для детекции в jsdom, но НЕ для живого e2e: публичный тестовый ключ
+    Google работает только на loopback, а сервис loopback отвергает
+    (docs/API.md, docs/CONTRACT.md §8).
+  -->
+  <form id="fixture-form" method="post" action="/submitted">
+    <div class="g-recaptcha"
+         data-sitekey="6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI"
+         data-callback="onFixtureToken"
+         data-error-callback="onFixtureError"
+         data-expired-callback="onFixtureExpired">
+      <textarea name="g-recaptcha-response" hidden></textarea>
+    </div>
+    <button type="submit">Отправить</button>
+    <output id="fixture-result"></output>
+  </form>
+</body>
+</html>
