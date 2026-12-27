@@ -1,0 +1,13 @@
+node_modules/
+dist/
+build/
+*.zip
+*.xpi
+*.crx
+.web-ext/
+cache/
+
+# локальная конфигурация с ключом: в git не попадает
+config/local.config.js
+config/local.config.json
+.env
