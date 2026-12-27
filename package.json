@@ -8,7 +8,7 @@
     "build": "node tools/build.mjs",
     "prelint": "npm run build",
     "lint": "eslint src tools tests && web-ext lint --source-dir dist/firefox --artifacts-dir .web-ext",
-    "test": "node --test tests/unit/",
+    "test": "node --test tests/unit/*.test.js",
     "e2e": "node tools/e2e.mjs"
   },
   "devDependencies": {
