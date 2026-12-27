@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { JSDOM } from 'jsdom';
 import * as constants from '../../src/shared/constants.js';
 import {
   DEFAULTS, isAllowedHost, normalizeBaseUrl, resolveConfig, validateConfig,
@@ -113,18 +112,11 @@ test('protocol constants are populated and unique', () => {
   assert.deepEqual(Object.values(constants.TASK_TYPES).sort(), Object.keys(DEFAULTS.types).sort());
 });
 
-test('content only marks installation and manifest version', async t => {
-  const dom = new JSDOM('<html></html>');
-  globalThis.document = dom.window.document;
-  t.after(() => {
-    delete globalThis.document;
-    dom.window.close();
-  });
-  await import('../../src/content/content.js');
-  const root = dom.window.document.documentElement;
-  assert.deepEqual(root.getAttributeNames(), ['data-anticaptcha', 'data-anticaptcha-version']);
-  assert.equal(root.dataset.anticaptcha, '1');
-  assert.equal(root.dataset.anticaptchaVersion, pkg.version);
+test('DOM-контракт §10 задан именами атрибутов, а не литералами в коде', () => {
+  assert.deepEqual(Object.values(constants.DOM_ATTR).sort(), [
+    'data-anticaptcha', 'data-anticaptcha-error', 'data-anticaptcha-state', 'data-anticaptcha-status',
+    'data-anticaptcha-submitted', 'data-anticaptcha-task', 'data-anticaptcha-version', 'data-anticaptcha-widget',
+  ]);
 });
 
 test('router restricts config access to extension UI and never returns keys', async t => {

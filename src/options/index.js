@@ -6,7 +6,38 @@ const output = document.querySelector('output');
 const key = form.elements.api_key;
 const save = form.querySelector('[type=submit]');
 const test = form.querySelector('[type=button]');
-test.onclick = () => { output.value = 'Тест соединения появится в M2.'; };
+// Классы ошибок api-client одним текстом на случай: в теле обработчика — только выбор.
+const HEALTH_ERRORS = {
+  config: 'Сначала заполните адрес сервиса и ключ.',
+  unauthorized: 'Сервис отверг ключ.',
+  forbidden: 'У ключа нет прав на этот метод.',
+  not_found: 'Сервис не нашёл /health — проверьте адрес.',
+  quota: 'Исчерпана квота активных задач.',
+  too_large: 'Слишком большой запрос.',
+  timeout: 'Сервис не ответил за отведённое время.',
+  network: 'Соединение не установлено.',
+  server: 'Сервис вернул ошибку.',
+  invalid_json: 'Ответ сервиса не является JSON.',
+  invalid_response: 'Сервис ответил не статусом healthy.',
+};
+
+test.onclick = async () => {
+  test.disabled = true;
+  output.value = 'Проверяю связь с сервисом…';
+  try {
+    const result = await sendMessage(MSG.TEST_CONNECTION);
+    if (result.ok) {
+      output.value = `Сервис отвечает: ${result.status ?? 'healthy'}.`;
+    } else {
+      output.value = HEALTH_ERRORS[result.error]
+        ?? `Сервис не ответил${result.httpStatus ? ` (HTTP ${result.httpStatus})` : ''}.`;
+    }
+  } catch {
+    output.value = 'Фон расширения не отвечает — перезагрузите расширение.';
+  } finally {
+    test.disabled = false;
+  }
+};
 
 function showSavedKey() {
   key.value = '';

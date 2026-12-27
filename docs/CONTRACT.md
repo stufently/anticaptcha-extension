@@ -80,14 +80,14 @@
 | Константа | Значение | Направление |
 |---|---|---|
 | `MSG.WIDGET_DETECTED` | `widget-detected` | content → background |
-| `MSG.SOLVE_REQUEST` | `solve-request` | popup/content → background (ручная задача) |
+| `MSG.SOLVE_REQUEST` | `solve-request` | popup → background (ручная задача; background пересылает её content'у той же вкладки) |
 | `MSG.TASK_UPDATE` | `task-update` | background → content, broadcast (состояние задачи) |
 | `MSG.TOKEN_DELIVER` | `token-deliver` | background → content (токен + taskId) |
 | `MSG.INJECT_RESULT` | `inject-result` | content → background (`injected` / `injected_with_error`) |
 | `MSG.SUBMITTED` | `submitted` | content → background |
-| `MSG.GET_STATE` | `get-state` | popup → background (снимок очереди и конфига) |
+| `MSG.GET_STATE` | `get-state` | popup/options → background (снимок очереди и публичный конфиг) |
 | `MSG.SET_CONFIG` | `set-config` | options → background |
-| `MSG.GET_CONFIG` | `get-config` | options → background |
+| `MSG.GET_CONFIG` | `get-config` | options → background; content → background только за политикой (`auto_submit`, `submit_delay_ms`) — ключ в ответе не бывает |
 | `MSG.TEST_CONNECTION` | `test-connection` | options → background |
 | `MSG.TOGGLE_HOST` | `toggle-host` | popup → background (вкл/выкл на хосте) |
 | `MSG.RESYNC` | `resync` | background → content (SPA-навигация: пересканировать) |
@@ -100,9 +100,13 @@
 ### 2.5 `widgetUid`
 
 `type + ":" + siteKey.slice(0, 8) + ":" + pathKey`, где `pathKey` —
-`"-".join(индексы детей от <body> до контейнера)`. Детерминирован по месту в
-DOM: после SPA-перерисовки того же места uid совпадает (не плодим дубликаты),
-у двух разных виджетов индексы различаются.
+`"-".join(индексы детей, начиная с детей <body>, вплоть до контейнера включительно)`:
+для `<body><form><div><span>` это `0-0-0`, сам `<body>` в путь не входит. Элементы
+вне `<body>` получают пустой путь — индексы детей `<head>` плывут по мере загрузки
+скриптов, а uid обязан переживать перерисовку на том же месте. Реализация одна
+(`src/shared/uid.js`) для обоих миров: изолированный мир строит uid по контейнеру,
+MAIN-мир восстанавливает контейнер по `pathOfUid`. Детерминизм по месту нужен, чтобы
+после SPA-перерисовки того же места не плодить дубликаты задач.
 
 ### 2.6 Мост ↔ content (`window.postMessage`)
 
@@ -113,12 +117,19 @@ DOM: после SPA-перерисовки того же места uid совп
 BRIDGE.SRC_CMD = "anticaptcha-cmd"   // content → bridge
 BRIDGE.SRC_EVT = "anticaptcha-evt"   // bridge → content
 BRIDGE.EVT_WIDGET_SEEN  // { uid, type, siteKey, hasCallback } — bridge увидел render()
-BRIDGE.EVT_RESULT       // { uid, ok, error } — итог инъекции
+BRIDGE.EVT_RESULT       // { uid, action, ok, error } — итог команды
 ```
 
-Команды: `{ source: BRIDGE.SRC_CMD, action: "register" | "inject" | "probe",
-uid, token }`. `register` bridge использует как сигнал «я перехватил этот
-контейнер сам» (обходит случай, когда content не видит атрибут).
+Команды: `{ source: BRIDGE.SRC_CMD, action, uid, type, siteKey, ... }`, где
+`action` — `register` | `inject` | `probe` | `reset` | `enable-v3` (константы
+`BRIDGE.REGISTER|INJECT|PROBE|RESET|ENABLE_V3`). `inject` несёт `token`,
+`containerPath` (путь контейнера, чтобы MAIN-мир нашёл его у себя) и `v3Action`;
+`probe` отвечает `EVT_RESULT` со списком `seen` и флагом `hasOpenDialog` — так
+content подтверждает рендер виджета, который детектор нашёл только по
+загрузочному скрипту. `register` bridge использует как сигнал «я перехватил этот
+контейнер сам» (обходит случай, когда content не видит атрибут). Ответ на
+`inject` content ждёт `TIMING.BRIDGE_ACK_MS` и после молчания считает инъекцию
+состоявшейся: поле уже заполнено, и страница могла читать его без обёртки.
 Слушатель bridge обязан отбрасывать сообщения с `event.source !== window`,
 `event.origin !== location.origin` и чужим `source`; `page_control = false`
 (SPEC §10) — команды `action: "solve"` со страницы игнорируются.
@@ -127,16 +138,18 @@ uid, token }`. `register` bridge использует как сигнал «я �
 
 ### `src/shared/constants.js`
 
-`EXT_ID_HINT`, `TASK_TYPES` (ключ → строка типа сервиса),
+`EXT_ID_HINT`, `MS_PER_SECOND`, `TASK_TYPES` (ключ → строка типа сервиса),
 `WIDGET_DEFAULT_FIELD`, `STATE`, `PAGE_STATUS`, `MSG`, `BRIDGE`, `DOM_ATTR`
 (имена атрибутов SPEC §10), `TIMING` (`SCAN_DEBOUNCE_MS=250`,
-`POLL_FAST_UNTIL_MS=10000`, `POLL_BASE_MS=1500`, `POLL_MAX_MS=5000`,
-`POLL_BACKOFF=1.5`, `NAV_WAIT_MS=15000`, `RETRY_429_MS=10000`,
-`NETWORK_RETRIES=3`, `V3_GRACE_MS=3000`), `LIMITS`
+`POLL_FAST_UNTIL_MS=10000`, `POLL_BASE_MS=1500`, `POLL_SLOW_MS=3000`,
+`POLL_MAX_MS=5000`, `POLL_BACKOFF=1.5`, `RETRY_FACTOR=2`, `NAV_WAIT_MS=15000`,
+`REQUEST_TIMEOUT_MS=15000`, `RETRY_429_MS=10000`, `NETWORK_RETRIES=3`,
+`V3_GRACE_MS=3000`, `KEEPALIVE_MS=20000`, `EXPIRY_POLL_MS=2000`,
+`BRIDGE_ACK_MS=1200`), `LIMITS`
 (`MAX_ACTIVE_TASKS=20`, `BODY_MAX_BYTES=5*1024*1024`, `IMAGE_MAX_SIDE=4096`,
 `IMAGE_MAX_PIXELS=4_000_000`, `LOG_RING=50`, `TOKEN_LOG_PREFIX=8`),
 `EVENT_NAMES` (`anticaptcha:solved|failed|status`), `STORAGE_KEYS`
-(`config`, `log_ring`, `bypass_hosts`).
+(`config`, `log_ring`, `tasks`).
 
 ### `src/shared/config-schema.json` + `src/shared/config.js`
 
@@ -149,20 +162,39 @@ uid, token }`. `register` bridge использует как сигнал «я �
 ### `src/background/*`
 
 `config.js`: `getConfig()`, `setConfig(patch)`, `getBaked()`, `onConfigChange(fn)`.
-`api-client.js`: `createTask(type, inputData)`, `getTask(id)`, `health()` —
-только HTTP по контракту `docs/API.md`, без ретраев внутри (ретраи в `queue.js`).
-`queue.js`: `enqueue(task)`, `snapshot()`, `abandonTab(tabId)`,
-`start(config)` — очередь, поллинг с backoff, дедлайны, `max_attempts`.
-`messages.js`: `registerHandlers()` — тонкий роутер `MSG.*` → функции.
+`api-client.js`: `createApiClient({ getConfig, log, fetchImpl, now })` →
+`createTask(type, inputData)`, `getTask(id, type)`, `health()` — только HTTP по
+контракту `docs/API.md`, без ретраев внутри (ретраи в `queue.js`); плюс
+`API_STATUS`.
+`state-machine.js`: `nextState(from, to)` — недопустимый переход возвращает
+текущее состояние; `isTerminal(state)`. Единственная дверь для смены статуса.
+`task-store.js`: `createTaskStore(session)` → `save(snapshot)`, `load()`,
+`clear()` — пишет только поля без токена, картинки и query-строки.
+`queue.js`: `createQueue({ apiClient, store, getConfig, sendToTab, log })` →
+`start()`, `enqueue(request)`, `snapshot()`, `abandonTab(tabId)`, `onToken(fn)`,
+`onState(fn)`, `report(ref, state, error)`. Поллинг с backoff, дедлайн
+`max_wait_s`, `max_attempts`, параллелизм 1; каждое изменение состояния
+оповещает вкладку (`MSG.TASK_UPDATE`) и подписчиков `onState`.
+`messages.js`: `registerHandlers({ queue, apiClient })` — роутер `MSG.*` с
+таблицей допустимых источников, плюс `hostOf(url)`; наружу уходит только
+`publicConfig`, где нет `api_key`.
 
 ### `src/content/*`
 
 `detectors.js`: `detectWidgets(doc) → profile[]`, `findResponseField(profile, doc)`,
-`toWireProfile(p)`, `widgetUid(type, siteKey, el)`.
-`observer.js`: `startScan(onDetected, { debounceMs })`, `stop()`, `rescan()`.
-`content.js`: связывает всё с background, пишет `DOM_ATTR`-маркеры,
-диспатчит `EVENT_NAMES.*` (detail сериализуется локально, SPEC §10),
-`maybeSubmitForm(profile)` — правила §7.5.
+`requiresRenderEvidence(profile)`, `toWireProfile(profile)`, `siteKeyFromQuery`,
+`siteKeyFromRenderArgs`, `detectImageCaptcha`, `SITEKEY_ATTR`; `widgetUid` —
+реэкспорт из `src/shared/uid.js`.
+`observer.js`: `startScan(doc, onDetected, { debounceMs })` →
+`{ stop(), rescan(), profiles }`.
+`content.js` — без экспортов, модуль с побочным эффектом: ведёт карту виджетов,
+пишет `DOM_ATTR`-маркеры (словарь `data-anticaptcha-state` — SPEC §10:
+`token_ready` наружу отдаётся как `polling`, `page_passed` — как `solved`,
+`unknown`/`abandoned` — как `failed`), диспатчит в `window`
+`EVENT_NAMES.STATUS|SOLVED|FAILED` с примитивным `detail` (`solved` — после
+попытки авто-сабмита, чтобы `submitted` был честным), заводит форму по правилам
+§7.5, будит фон (`KEEPALIVE_MS`), опросом поля ловит истечение токена
+(`EXPIRY_POLL_MS`) и перед повтором шлёт мосту `BRIDGE.RESET` (§5.3).
 
 ## 4. Сборка
 
