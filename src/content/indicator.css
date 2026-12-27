@@ -1,0 +1,5 @@
+[data-anticaptcha-state]::after {
+  position: absolute;
+  pointer-events: none;
+  z-index: 2147483646;
+}

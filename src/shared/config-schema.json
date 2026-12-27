@@ -1,0 +1,24 @@
+{
+  "api_base_url": { "type": "string", "default": "" },
+  "api_key": { "type": "string", "default": "" },
+  "enabled": { "type": "boolean", "default": true },
+  "auto_solve": { "type": "boolean", "default": true },
+  "auto_submit": { "type": "boolean", "default": true },
+  "render_mode": { "type": "string", "enum": ["widget", "page"], "default": "widget" },
+  "send_full_url": { "type": "boolean", "default": false },
+  "types": {
+    "type": "object",
+    "default": {
+      "turnstile": true, "hcaptcha": true, "recaptcha_v2": true,
+      "image_text": true, "recaptcha_v3": false, "yandex_smartcaptcha": false
+    }
+  },
+  "max_wait_s": { "type": "integer", "minimum": 30, "maximum": 1800, "default": 180 },
+  "max_attempts": { "type": "integer", "minimum": 1, "maximum": 5, "default": 2 },
+  "submit_delay_ms": { "type": "integer", "minimum": 0, "maximum": 5000, "default": 400 },
+  "host_allowlist": { "type": "array", "items": "string", "default": [] },
+  "host_blocklist": { "type": "array", "items": "string", "default": [] },
+  "page_control": { "type": "boolean", "default": false },
+  "show_indicator": { "type": "boolean", "default": true },
+  "log_level": { "type": "string", "enum": ["silent", "error", "info"], "default": "error" }
+}

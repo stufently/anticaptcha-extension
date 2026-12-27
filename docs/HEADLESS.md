@@ -48,22 +48,31 @@ npm run build
 ## Конфигурация без интерфейса
 
 В headless никто не откроет options-страницу, поэтому конфиг вшивается в копию
-расширения — тот же приём, что у Anti-Captcha с `js/config_ac_api_key.js`:
+расширения — тот же приём, что у Anti-Captcha с `js/config_ac_api_key.js`, но
+файл **JSON**: у MV3 service worker нет объекта `window` и он не исполняет
+файлы настроек (`eval` в расширении запрещён), поэтому читается
+`config/ac-extension.config.json` (SPEC §12).
 
 ```bash
 cp -r dist/chrome /tmp/ac-ext
 python - <<'PY'
 import json, pathlib
-p = pathlib.Path('/tmp/ac-ext/config/ac-extension.config.js')
-p.write_text('window.ANTICAPTCHA_BAKED_CONFIG = ' + json.dumps({
+p = pathlib.Path('/tmp/ac-ext/config/ac-extension.config.json')
+p.write_text(json.dumps({
     "api_base_url": "https://anticaptcha.example.com",
     "api_key": "ac_xxxx",
     "auto_submit": True,
     "render_mode": "widget",
     "max_wait_s": 180,
-}, indent=2) + ';\n')
+}, indent=2) + "\n")
 PY
 ```
+
+Сборка кладёт этот файл в `dist/chrome/`, `dist/firefox/` и в `dist/firefox.xpi`:
+если `config/ac-extension.config.json` в репозитории есть, копируется он, иначе
+генерируется вариант с пустыми `api_base_url`/`api_key` — артефакт из git не
+может содержать секрет. Оба варианта (`config/ac-extension.config.js`,
+`config/ac-extension.config.json`) лежат в `.gitignore`.
 
 Приоритет значений: `chrome.storage.local` (пользователь) → baked config →
 дефолты схемы. В свежном профиле хранилище пусто, поэтому побеждает baked config.

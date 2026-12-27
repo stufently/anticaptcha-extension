@@ -1,0 +1,20 @@
+{
+  "api_base_url": "https://anticaptcha.example.com",
+  "api_key": "ac_00000000000000000000000000000000",
+  "enabled": true,
+  "auto_solve": true,
+  "auto_submit": true,
+  "render_mode": "widget",
+  "send_full_url": false,
+  "max_wait_s": 180,
+  "max_attempts": 2,
+  "submit_delay_ms": 400,
+  "types": {
+    "turnstile": true,
+    "hcaptcha": true,
+    "recaptcha_v2": true,
+    "image_text": true,
+    "recaptcha_v3": false,
+    "yandex_smartcaptcha": false
+  }
+}

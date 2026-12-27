@@ -1,8 +1,12 @@
 /**
  * Baked configuration for the extension build (SPEC §12).
  *
- * Копируем этот файл в `config/ac-extension.config.js` (gitignored) и подставляем
- * свои значения перед сборкой артефакта для автоматизации: в headless-прогоне
+ * Рабочий файл — JSON: скопировать `ac-extension.config.example.json` в
+ * `config/ac-extension.config.json` (gitignored), подставить свои значения и
+ * затем собрать. У MV3 service worker нет объекта `window`, и файлы настроек
+ * он не исполняет (`eval` запрещён), поэтому `window.ANTICAPTCHA_BAKED_CONFIG`
+ * ниже — только человекочитаемое описание схемы, его никто не читает.
+ *
  * В headless-прогоне страницу настроек никто не открывает, а приоритет значений
  * такой —
  * chrome.storage.local (пользователь) > baked config > дефолты схемы.

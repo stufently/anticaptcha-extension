@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Настройки Anticaptcha</title>
+<link rel="stylesheet" href="ui.css">
+<h1>Настройки Anticaptcha</h1>
+<form method="post" autocomplete="off">
+  <label>Адрес сервиса
+    <input type="url" name="api_base_url" placeholder="https://anticaptcha.example.com" required>
+  </label>
+  <small>HTTP разрешён только для локальной разработки на localhost или 127.0.0.1.</small>
+  <label>Ключ API
+    <input type="password" name="api_key" autocomplete="new-password" required>
+  </label>
+  <button type="submit" disabled>Сохранить</button>
+  <button type="button">Тест соединения</button>
+</form>
+<output role="status"></output>
+<script src="options.js"></script>
+</html>

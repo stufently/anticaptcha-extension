@@ -149,13 +149,21 @@ anticaptcha service решает капчу на своей стороне: во
   "name": "Anticaptcha — автоматическое решение капчи",
   "version": "0.1.0",
   "description": "Rешает капчу на странице через ваш anticaptcha service.",
-  "permissions": ["storage", "scripting", "tabs"],
+  "permissions": ["storage", "scripting", "tabs", "webNavigation"],
   "host_permissions": ["<all_urls>"],           // см. §11 про сужение
   "background": { "service_worker": "background.js" },   // FF: "scripts": [...]
   "content_scripts": [{
     "matches": ["<all_urls>"],
     "js": ["content.js"],
-    "run_at": "document_idle"
+    "css": ["indicator.css"],
+    "run_at": "document_idle",
+    "all_frames": true
+  }, {
+    "matches": ["<all_urls>"],
+    "js": ["page-bridge.js"],
+    "run_at": "document_start",
+    "world": "MAIN",
+    "all_frames": true
   }],
   "web_accessible_resources": [{
     "resources": ["page-bridge.js"],
@@ -166,7 +174,12 @@ anticaptcha service решает капчу на своей стороне: во
 }
 ```
 
-Для Firefox: `"browser_specific_settings": {"gecko": {"id": "anticaptcha-extension@stufently.dev", "strict_min_version": "115.0"}}` —
+Разрешение `webNavigation` нужно для повторного сканирования после переходов
+в SPA и отслеживания смены документа (§5.3). Минимальная версия Firefox 128
+выбрана для запуска моста в `world: "MAIN"` на `document_start` до загрузки
+скриптов страницы (§7.4).
+
+Для Firefox: `"browser_specific_settings": {"gecko": {"id": "anticaptcha-extension@stufently.dev", "strict_min_version": "128.0"}}` —
 **id обязателен**: без него неподписанный аддон не ставится постоянно, и его
 требуют загрузчики автоматизации. В Firefox MV3 background — это scripts, не
 service worker; `browser_action`/`action` различия закрывает полифилл
@@ -428,26 +441,16 @@ window.postMessage({ source: "anticaptcha-cmd", action: "solve", sitekey: "..." 
 
 ## 12. Конфигурация для автоматизации (без UI)
 
-Как у анти-капчи, но без правки исходников после сборки: файл
-`config/ac-extension.config.js` (и его JSON-вариант `config/ac-extension.config.json`)
-вшивается в артефакт сборки и читается background при старте, если в
-`chrome.storage.local` нет значения для ключа. Приоритет:
-`storage (пользователь) > baked config > дефолты схемы`.
+Сборка копирует локальный `config/ac-extension.config.json` в обе папки и XPI.
+При отсутствии файла сборка создаёт JSON с пустыми полями `api_base_url`
+и `api_key`. Файл `config/ac-extension.config.example.js` служит только примером
+для чтения. Фоновый service worker не имеет объекта `window` и не исполняет
+файлы настроек.
 
-```js
-// config/ac-extension.config.js — попадает в архив сборки
-window.ANTICAPTCHA_BAKED_CONFIG = {
-  api_base_url: "https://anticaptcha.example.com",
-  api_key: "ac_00000000000000000000000000000000",
-  auto_submit: true,
-  render_mode: "widget"
-};
-```
-
-Репозиторий хранит `config/ac-extension.config.example.js` с нулями. Реальный
-ключ — **только** в локальной сборке (`.gitignore` уже закрывает
-`config/local.config.*`). Для Selenium/Puppeteer-прогонов задокументированный путь —
-скопировать папку расширения и подменить этот файл (см. `docs/HEADLESS.md`).
+При запуске background читает JSON из пакета через `runtime.getURL`.
+Для каждого параметра приоритет имеет `storage.local`, затем JSON из пакета,
+затем дефолт схемы (§8). В копии распакованного расширения можно заменить
+JSON до запуска браузера. Сборку с локальным ключом нельзя публиковать.
 
 ## 13. Сборка и структуры репозитория
 
