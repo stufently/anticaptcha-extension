@@ -1,6 +1,7 @@
 export const EXT_ID_HINT = 'anticaptcha-extension@stufently.dev';
 export const PROTOCOL_VERSION = 1;
 export const BAKED_PATH = 'config/ac-extension.config.json';
+export const MS_PER_SECOND = 1000;
 export const TASK_TYPES = {
   TURNSTILE: 'turnstile', HCAPTCHA: 'hcaptcha', RECAPTCHA_V2: 'recaptcha_v2',
   IMAGE_TEXT: 'image_text', RECAPTCHA_V3: 'recaptcha_v3',
@@ -36,6 +37,7 @@ export const BRIDGE = {
   SRC_CMD: 'anticaptcha-cmd', SRC_EVT: 'anticaptcha-evt',
   EVT_WIDGET_SEEN: 'widget-seen', EVT_RESULT: 'result',
   REGISTER: 'register', INJECT: 'inject', PROBE: 'probe', SOLVE: 'solve',
+  RESET: 'reset', ENABLE_V3: 'enable-v3',
 };
 export const DOM_ATTR = {
   ROOT: 'data-anticaptcha', VERSION: 'data-anticaptcha-version',
@@ -45,8 +47,10 @@ export const DOM_ATTR = {
 };
 export const TIMING = {
   SCAN_DEBOUNCE_MS: 250, POLL_FAST_UNTIL_MS: 10000, POLL_BASE_MS: 1500,
-  POLL_MAX_MS: 5000, POLL_BACKOFF: 1.5, NAV_WAIT_MS: 15000,
+  POLL_SLOW_MS: 3000, POLL_MAX_MS: 5000, POLL_BACKOFF: 1.5, RETRY_FACTOR: 2,
+  NAV_WAIT_MS: 15000, REQUEST_TIMEOUT_MS: 15000,
   RETRY_429_MS: 10000, NETWORK_RETRIES: 3, V3_GRACE_MS: 3000,
+  KEEPALIVE_MS: 20000, EXPIRY_POLL_MS: 2000, BRIDGE_ACK_MS: 1200,
 };
 export const LIMITS = {
   MAX_ACTIVE_TASKS: 20, BODY_MAX_BYTES: 5 * 1024 * 1024, IMAGE_MAX_SIDE: 4096,
@@ -56,5 +60,5 @@ export const EVENT_NAMES = {
   SOLVED: 'anticaptcha:solved', FAILED: 'anticaptcha:failed', STATUS: 'anticaptcha:status',
 };
 export const STORAGE_KEYS = {
-  CONFIG: 'config', LOG_RING: 'log_ring', BYPASS_HOSTS: 'bypass_hosts',
+  CONFIG: 'config', LOG_RING: 'log_ring', TASKS: 'tasks',
 };
