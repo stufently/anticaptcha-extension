@@ -13,6 +13,7 @@
    Chromium, unpacked-папка + xpi для Firefox).
 4. `docs/PRIOR-ART.md` — готовые аналоги и что из них взято (не копируем код,
    копируем решения).
+5. `docs/STORE.md` — права, раздача, подпись, тексты для магазинов и privacy policy.
 
 ## Репозиторий публичный
 
@@ -26,7 +27,8 @@
 ## Устройство
 
 - `src/` — исходники: `background/`, `content/`, `page/`, `popup/`, `options/`,
-  `shared/`, три манифеста (`manifest.common.json` + chromium/firefox).
+  `shared/`, `_locales/` (en, ru), `icons/` (вывод `tools/icons.mjs`, лежит в git),
+  три манифеста (`manifest.common.json` + chromium/firefox).
 - `tools/build.mjs` → `dist/chrome/` (unpacked), `dist/firefox/` (unpacked),
   `dist/firefox.xpi`. `dist/` не коммитится.
 - `fixtures/` — локальные HTML-страницы с виджетами (публичные тестовые ключи
@@ -43,6 +45,10 @@
   манифестах. В бизнес-логике `chrome.*` vs `browser.*` не различаем.
 - Один источник истины для констант (`src/shared/constants.js`) и для схемы
   конфига (`src/shared/config-schema.json`).
+- Тексты интерфейса — только через `t('ключ')` из `src/shared/i18n.js`, в обеих локалях.
+  Причины отказов — только из `src/shared/reasons.js`: это DOM-контракт (SPEC §10), их
+  не переводим и не правим без записи об отклонении.
+- Новое право в манифесте — с обоснованием в `docs/STORE.md`.
 - Таймауты, лимиты, селекторы и дедлайны из SPEC — именованные константы, не
   литералы в теле функций.
 
@@ -50,19 +56,22 @@
 
 - Не логируем и не сохраняем API-ключ, полный токен и query-строку URL.
   Максимум в кольцевом логе — `token.slice(0, 8) + "…"` и `origin + pathname`.
-- Ни одного сетевого запроса кроме `api_base_url`. Никакой аналитики,
-  «проверить обновление», шрифтов и картинок с чужих хостов.
+- Кроме `api_base_url` разрешён только повторный GET картинки капчи с origin документа
+  (`same_origin`, по умолчанию) или дополнительно с точных origins той же схемы из
+  `image_fetch_origins` (`allowlist`). Обязательно исключать loopback и приватные адреса
+  (по имени в URL, без DNS), использовать `redirect: 'error'`, не передавать ключ API. Остальные запросы запрещены.
 - `recaptcha_v3` и `yandex_smartcaptcha` не включаются по умолчанию и не
   подаются пользователю как рабочие (см. SPEC §7.3, §16).
 - Типы `slider` и `cloudflare_managed` из расширения не отправляются никогда.
 - Не сабмитим форму без виджета капчи внутри; не сабмитим форму с платёжными
   полями; не сабмитим одну форму дважды.
-- `page_control` (команды `postMessage` со страницы) — по умолчанию выключен.
+- `page_control` по умолчанию выключен. Команду страницы `solve` не принимаем при любом значении.
 
 ## Тесты
 
 ```bash
 npm run lint     # eslint + web-ext lint по dist/firefox
+npm run check:examples  # eslint, node --check и py_compile по examples/
 npm test         # юниты, сети не требуют
 npm run e2e      # Playwright: нужен Chromium и живой инстанс сервиса
 ```

@@ -13,7 +13,7 @@
 | `POST` | `/api/v1/task` | `Bearer ac_...` (ключ клиента) | создаёт задачу → `200 {"task_id": 123, "status": "pending"}` |
 | `GET` | `/api/v1/task/{id}` | `Bearer ac_...` | `{"task_id", "status", "result", "error", "created_at", "solved_at"}` |
 | `GET` | `/health` | — | `{"status": "healthy"}` — годится для «тест соединения» в options |
-| `GET` | `/api/v1/stats` | `Bearer ac_...` | агрегат по задачам ключа (popup может показать успех/среднее время) |
+| `GET` | `/api/v1/stats` | `Bearer ac_...` | агрегат по задачам ключа (расширение не использует) |
 
 Регистрации нет: пользователя и ключ выпускает админ инстанса
 (`python -m app.cli create-user/create-key` или HTTP API с admin-токеном).
@@ -38,7 +38,7 @@
 | `hcaptcha` | `token` | `{"token": "..."}` | ✅ |
 | `recaptcha_v2` | `token` | `{"token": "..."}` | ✅ |
 | `image_text` | `text` | `{"text": "AB12"}` | ✅ |
-| `recaptcha_v3` | `token` | `{"token": "..."}` | ⚠️ экспериментально |
+| `recaptcha_v3` | `token` | `{"token": "..."}` | ❌ задачи не создаются (SPEC §7.3) |
 | `yandex_smartcaptcha` | `token` | `{"token": "..."}` | ⚠️ выключено по умолчанию |
 | `slider` | `success, cookies, url, user_agent` | `{"success": true, "cookies": [...], ...}` | ❌ |
 | `cloudflare_managed` | `success, cookies, url, user_agent` | `{"success": true, "cookies": [...], ...}` | ❌ |
@@ -56,16 +56,19 @@ User-Agent и IP решавшего, поэтому в браузере поль
 | `site_key` | да | 1–100 символов `[A-Za-z0-9_-]`, иначе задача падает с `ValueError` → `failed` |
 | `page_url` | да | `http(s)`, проходит SSRF-guard: loopback, приватные и неразрешимые адреса отвергаются |
 | `render_mode` | нет | `"page"` (дефолт) или `"widget"`; `slider`/`cloudflare_managed` поле не читают |
-| `action` | нет | только `recaptcha_v3`, по умолчанию `submit` |
+| `action` | нет | только `recaptcha_v3`, по умолчанию `submit`; расширение не отправляет |
 | `proxy` | нет | `scheme://[user:pass@]host:port`; нужен только для SmartCaptcha с датацентрового IP |
 
 **Про `render_mode` для расширения — важно.** В режиме `widget` воркер не грузит
 сайт клиента: навигация на `page_url` перехватывается внутри браузера воркера и
 вместо неё отдаётся минимальная страница с виджетом провайдера на вашем
-`site_key`, домен в запросе к провайдеру остаётся прежним. Это быстрее, не
-упирается в WAF сайта и не отправляет на сервер приватный URL пользователя —
-поэтому в расширении `render_mode` по умолчанию `widget` (см. SPEC §7.1).
+`site_key`, домен в запросе к провайдеру остаётся прежним. Это быстрее и не
+упирается в WAF сайта, поэтому в расширении `render_mode` по умолчанию `widget` (см. SPEC §7.1).
 `proxy` в этом режиме не применяется.
+
+**Адрес страницы сервис получает в обоих режимах:** `page_url` — обязательное поле задачи. По
+умолчанию расширение отправляет `origin + pathname`, а при `send_full_url` — полный адрес с query и hash.
+Без адреса уходит только `image_text`.
 
 ### `image_text`
 
@@ -82,7 +85,7 @@ User-Agent и IP решавшего, поэтому в браузере поль
 ```bash
 # Turnstile в режиме виджета
 curl -sS -X POST https://anticaptcha.example.com/api/v1/task \
-  -H "Authorization: Bearer ac_xxxx" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ac_00000000000000000000000000000000" -H "Content-Type: application/json" \
   -d '{"type":"turnstile","input_data":{
         "site_key":"3x00000000000000000000AA",
         "page_url":"https://example.com/login",
@@ -90,7 +93,7 @@ curl -sS -X POST https://anticaptcha.example.com/api/v1/task \
 # → {"task_id":2,"status":"pending"}
 
 curl -sS https://anticaptcha.example.com/api/v1/task/2 \
-  -H "Authorization: Bearer ac_xxxx"
+  -H "Authorization: Bearer ac_00000000000000000000000000000000"
 # → {"task_id":2,"status":"solved","result":{"token":"..."},"error":null, ...}
 ```
 
@@ -98,8 +101,8 @@ curl -sS https://anticaptcha.example.com/api/v1/task/2 \
 
 | Что | Значение | Для расширения |
 |---|---|---|
-| Активных задач на ключ | 20 (`ANTICAPTCHA_MAX_ACTIVE_TASKS_PER_KEY`, 0 = без лимита) | сверх → `429`; один виджет = одна задача, очередь на странице держать локально |
-| Таймаут задачи | `ANTICAPTCHA_TASK_TIMEOUT` = 120 с по умолчанию; для hCaptcha/reCAPTCHA-челленджей рекомендуют ≥600 с | `max_wait_s` в options;popup показывает «ждём, на сервере стоит ≥ timeout» |
+| Активных задач на ключ | 20 (`ANTICAPTCHA_MAX_ACTIVE_TASKS_PER_KEY`, 0 = без лимита) | сверх → `429`; один виджет = одна задача; очередь одна на всё расширение, в фоне, со своим лимитом 20 |
+| Таймаут задачи | `ANTICAPTCHA_TASK_TIMEOUT` = 120 с по умолчанию; для hCaptcha/reCAPTCHA-челленджей рекомендуют ≥600 с | `max_wait_s` в options, отсчёт с постановки в очередь; popup показывает этот лимит |
 | Воркер | один процесс, задачи последовательно | N капч на странице решаются не параллельно, а в очереди → закладывать в дедлайн |
 | Poll interval воркера | 1 с | опрашивать сервис чаще 1.5 с бессмысленно |
 | Размер тела | 5 MiB | см. `image_text` |
@@ -112,14 +115,17 @@ curl -sS https://anticaptcha.example.com/api/v1/task/2 \
 Сервис решает капчу **со своей стороны**: IP воркера ≠ IP пользователя.
 Практические следствия, которые надо отражать в UI, а не прятать:
 
-- `recaptcha_v3` — score назначает Google по сессии решавшего; гарантий нет.
+- `recaptcha_v3` — score назначает Google по сессии решавшего; гарантий нет, расширение такие
+  задачи не создаёт.
 - `yandex_smartcaptcha` — токен привязан к IP решавшего; без `proxy` на реальном
   Яндексе с датацентрового IP даже верные ответы не принимаются.
 - reCAPTCHA v2 картиночный челлендж и hCaptcha-челлендж решаются только с
   включённым vision LLM на сервере; без него задача падает.
-- Тестовые ключи провайдеров (`6LeIxAcTAAAA...` от Google) проходят только на
-  localhost, а SSRF-guard сервиса loopback отвергает — для e2e нужны публичные
-  демо-страницы провайдеров.
+- Тестовый ключ Google (`6LeIxAcTAAAA...`) проходит `siteverify` только на
+  localhost, но верификация токена расширению не нужна: живой инстанс решает
+  `recaptcha_v2` с этим ключом и публичным `page_url` (`render_mode=widget`),
+  поэтому сценарий 4 приёмки участвует в e2e. Остальные типы — на публичных
+  демо-ключах провайдеров.
 
 ## Версионирование
 
