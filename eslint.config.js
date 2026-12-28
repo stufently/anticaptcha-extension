@@ -2,8 +2,8 @@ import js from '@eslint/js';
 import globals from 'globals';
 
 export default [
-  // src/vendor — vendored polyfill; tests/e2e/.tmp — снимки сборки с baked-ключом.
-  { ignores: ['src/vendor/**', 'tests/e2e/.tmp/**', 'dist/**'] },
+  // src/vendor — vendored polyfill.
+  { ignores: ['src/vendor/**', 'dist/**'] },
   js.configs.recommended,
   {
     files: ['src/**/*.js'],
@@ -13,4 +13,13 @@ export default [
   { files: ['src/background/**'], languageOptions: { globals: globals.serviceworker } },
   { files: ['src/{content,page,popup,options}/**'], languageOptions: { globals: globals.browser } },
   { files: ['tools/**', 'tests/**'], languageOptions: { globals: globals.node } },
+  // Примеры проверяет npm run check:examples: это скрипты Node, браузерных имён в них нет.
+  { files: ['examples/**/*.mjs'], languageOptions: { globals: globals.node } },
+  {
+    // Единственные два файла примеров, которые исполняются на странице.
+    files: ['examples/lib/{contract,record-events}.js'],
+    languageOptions: { globals: { document: 'readonly', window: 'readonly' } },
+    // contract.js — одно выражение-функция: его значение вызывает харнесс.
+    rules: { 'no-unused-expressions': 'off' },
+  },
 ];

@@ -1,9 +1,17 @@
 import { cp, rm } from 'node:fs/promises';
-import { DIST_SNAPSHOT, TMP } from './helpers.mjs';
+import { join } from 'node:path';
+import { BAKED_PATH } from '../../src/shared/constants.js';
+import { assertTreeClean, inside, openRunDir, ROOT } from './paths.mjs';
 
-export default async function globalSetup() {
-  await rm(TMP, { recursive: true, force: true });
+// Каталог уже заведён загрузкой конфига, убирает его выход процесса (paths.mjs): teardown не нужен.
+export default async function globalSetup({ projects }) {
+  assertTreeClean();
+  const { dir, dist } = openRunDir();
+  if (!projects.every(({ outputDir }) => inside(dir, outputDir))) {
+    throw new Error('Отчёты e2e обязаны лежать в каталоге прогона: уберите --output');
+  }
   // Снимок: параллельный npm run build удаляет dist и не должен ломать прогон на середине.
-  await cp('dist/chrome', DIST_SNAPSHOT, { recursive: true });
-  return () => rm(TMP, { recursive: true, force: true });
+  await cp(join(ROOT, 'dist/chrome'), dist, { recursive: true });
+  // В сборку мог попасть локальный конфиг с ключом: каждый тест вписывает свой.
+  await rm(join(dist, BAKED_PATH), { force: true });
 }

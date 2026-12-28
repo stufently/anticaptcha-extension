@@ -1,0 +1,2 @@
+nodriver==0.50.99
+selenium==4.55.0

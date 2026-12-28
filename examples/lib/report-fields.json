@@ -1,0 +1,54 @@
+{
+  "enums": {
+    "mode": ["load-check", "solve"],
+    "verdict": ["ok", "failed", "pending", "unsupported-fixture", "unsupported-confirmed", "marker-absent-unexplained", "firefox-build-broken"],
+    "type": ["turnstile", "hcaptcha", "recaptcha_v2", "image_text", "recaptcha_v3", "yandex_smartcaptcha"],
+    "status": ["idle", "working", "solved", "failed"],
+    "state": ["idle", "detected", "queued", "submitted", "polling", "injected", "solved", "failed", "expired"],
+    "event": ["anticaptcha:status", "anticaptcha:solved", "anticaptcha:failed"],
+    "error": [
+      "Укажите адрес сервиса и ключ API.",
+      "Проверьте ключ API в настройках.",
+      "Доступ запрещён. Проверьте права ключа.",
+      "Исчерпана квота активных задач.",
+      "Слишком большой запрос.",
+      "Сервис не нашёл задачу.",
+      "Сервис не смог решить задачу.",
+      "Ошибка запроса к сервису.",
+      "Ошибка обработки задачи.",
+      "Время ожидания истекло.",
+      "Исчерпан лимит попыток.",
+      "Не удалось передать результат во вкладку.",
+      "Отправка прервана, результат неизвестен.",
+      "Проверьте данные виджета и адрес страницы.",
+      "Не нашли поле ответа в контейнере виджета.",
+      "Капча осталась неразрешённой после отправки формы.",
+      "Расширение выключено.",
+      "Авто-решение выключено.",
+      "Хост исключён настройками.",
+      "Внутренняя ошибка расширения."
+    ]
+  },
+  "report": {
+    "example": "name",
+    "mode": "mode",
+    "verdict": "verdict",
+    "exception": "text",
+    "error": "error",
+    "installed": "bool",
+    "version": "version",
+    "status": "status",
+    "widgets": [{ "type": "type", "state": "state", "error": "error", "hasTask": "bool", "filled": "bool", "tokenMatches": "bool", "valueLength": "count" }],
+    "events": [{ "name": "event", "type": "type", "state": "state", "error": "error", "submitted": "bool", "unreadable": "bool" }],
+    "serviceCalls": { "total": "count", "expected": "count" },
+    "environment": { "processes": "count", "clean": "bool" },
+    "runtime": {
+      "node": "version", "python": "version", "pythonPinned": "version", "browser": "version", "image": "version",
+      "packages": { "*": { "version": "version", "pinned": "version", "matches": "bool", "path": "name" } }
+    },
+    "extensionLoaded": "bool",
+    "controls": { "chromium": "bool", "firefox": "bool", "firefoxVerdict": "verdict" },
+    "workarounds": { "*": { "extensionLoaded": "bool" } },
+    "cleanup": { "problems": ["text"], "unverified": "count" }
+  }
+}

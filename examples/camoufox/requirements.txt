@@ -1,0 +1,2 @@
+# Camoufox переименован в Camoucat: пакет camoufox на PyPI теперь только ставит camoucat.
+camoucat==0.5.12

@@ -13,6 +13,7 @@ jobs:
           node-version: 'lts/*'
       - run: npm ci
       - run: npm run lint
+      - run: npm run check:examples
       - run: npm test
       - run: npm run build
       - uses: actions/upload-artifact@v7
@@ -33,7 +34,7 @@ jobs:
           node-version: 'lts/*'
       - run: npm ci
       - run: npm run build
-      - run: npm run e2e -- --workers=1 --mode=serial
+      - run: npm run e2e
         env:
           ANTICAPTCHA_E2E: '1'
           ANTICAPTCHA_URL: ${{ secrets.ANTICAPTCHA_URL }}
