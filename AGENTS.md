@@ -21,19 +21,22 @@
 сервисов, namespace'ы, IP, пути в хранилищах секретов, локальные пути, любые
 живые ключи `ac_...`. В примерах — `https://anticaptcha.example.com` и
 `ac_00000000000000000000000000000000`. История не переписывается: попавшее
-остаётся навсегда. Файлы с реальным ключом (`config/local.config.*`) должны
-оставаться в `.gitignore`.
+остаётся навсегда. Файл с реальным ключом — `config/ac-extension.config.json`: его читает
+сборка, образец — `config/ac-extension.config.example.json`. В `.gitignore` должны оставаться
+`config/ac-extension.config.{js,json}` и исторические `config/local.config.{js,json}`
+(их не читает никто).
 
 ## Устройство
 
 - `src/` — исходники: `background/`, `content/`, `page/`, `popup/`, `options/`,
-  `shared/`, `_locales/` (en, ru), `icons/` (вывод `tools/icons.mjs`, лежит в git),
+  `shared/`, `vendor/`, `_locales/` (en, ru), `icons/` (вывод `tools/icons.mjs`, лежит в git),
   три манифеста (`manifest.common.json` + chromium/firefox).
 - `tools/build.mjs` → `dist/chrome/` (unpacked), `dist/firefox/` (unpacked),
   `dist/firefox.xpi`. `dist/` не коммитится.
 - `fixtures/` — локальные HTML-страницы с виджетами (публичные тестовые ключи
   провайдеров). `tests/` — юниты и e2e. `examples/` — рабочие скрипты
-  Puppeteer/Playwright/Camoucat/Selenium.
+  Puppeteer/Playwright/Selenium/nodriver/Camoucat (каталог — `camoufox/`, прежнее имя пакета),
+  общий код `lib/`, проверки `selftest/`, запуск — `run.sh` и `Dockerfile`.
 
 ## Код
 
@@ -41,21 +44,30 @@
   vendored в `src/vendor/`, не с CDN.
 - Никакого удалённого кода: ни `eval`, ни `new Function`, ни динамическая
   загрузка скриптов. `page-bridge.js` — файл сборки.
-- Различия Chrome/Firefox — только в слое `src/shared/browser-shim.js` и в
-  манифестах. В бизнес-логике `chrome.*` vs `browser.*` не различаем.
-- Один источник истины для констант (`src/shared/constants.js`) и для схемы
+- Различия Chrome/Firefox — только в `src/shared/browser-shim.js`, манифестах и сборке:
+  `tools/build.mjs` задаёт `FIREFOX`, читает его только shim. В бизнес-логике `chrome.*` vs
+  `browser.*` не различаем. Если API в одной среде нет, не ветвимся, а берём его из shim
+  через `?.` (`windows?.onFocusChanged` в `src/background/tab-capture.js`).
+- Один источник истины для общих констант (`src/shared/constants.js`) и для схемы
   конфига (`src/shared/config-schema.json`).
 - Тексты интерфейса — только через `t('ключ')` из `src/shared/i18n.js`, в обеих локалях.
-  Причины отказов — только из `src/shared/reasons.js`: это DOM-контракт (SPEC §10), их
-  не переводим и не правим без записи об отклонении.
+  Причины отказов в DOM — только строки `REASON` (`src/shared/reasons.js`) и коды `BRIDGE_ERROR`
+  (`src/shared/constants.js`): это DOM-контракт (SPEC §10). И те и другие в DOM и событиях не
+  переводим и не правим без записи об отклонении. Перевод для popup — ключи `reason_<имя>` и
+  `bridge_<код>`.
 - Новое право в манифесте — с обоснованием в `docs/STORE.md`.
-- Таймауты, лимиты, селекторы и дедлайны из SPEC — именованные константы, не
-  литералы в теле функций.
+- Таймауты, лимиты, селекторы и дедлайны — именованные константы, не литералы в теле функций.
+  Значения из SPEC — в `src/shared/constants.js`, маркеры детекции (SPEC §6) — в
+  `src/content/detectors.js`. Внутренний лимит, которого в SPEC нет, — константа своего модуля
+  (`MAX_DEPARTURES` в `src/content/content.js`).
 
 ## Запреты
 
 - Не логируем и не сохраняем API-ключ, полный токен и query-строку URL.
   Максимум в кольцевом логе — `token.slice(0, 8) + "…"` и `origin + pathname`.
+  Исключение одно — ключ в конфиге: он может лежать в `storage.local` (`STORAGE_KEYS.CONFIG`), в
+  `config/ac-extension.config.json` (оттуда сборка вшивает его в `dist/` и xpi), в обоих местах или
+  нигде. В журнал, очередь, DOM, любой вывод в страницу и репозиторий ключ не попадает никогда.
 - Кроме `api_base_url` разрешён только повторный GET картинки капчи с origin документа
   (`same_origin`, по умолчанию) или дополнительно с точных origins той же схемы из
   `image_fetch_origins` (`allowlist`). Обязательно исключать loopback и приватные адреса
@@ -70,10 +82,10 @@
 ## Тесты
 
 ```bash
-npm run lint     # eslint + web-ext lint по dist/firefox
+npm run lint     # пересобирает dist/ (prelint), затем eslint + web-ext lint по dist/firefox
 npm run check:examples  # eslint, node --check и py_compile по examples/
-npm test         # юниты, сети не требуют
-npm run e2e      # Playwright: нужен Chromium и живой инстанс сервиса
+npm test         # юниты: внешняя сеть не нужна, нужен сокет на 127.0.0.1
+npm run e2e      # нужны npm run build, docker с образом Playwright (Chromium в нём), живой инстанс сервиса
 ```
 
 `npm run e2e` читает `ANTICAPTCHA_E2E=1`, `ANTICAPTCHA_URL`, `ANTICAPTCHA_KEY`;
@@ -96,4 +108,5 @@ M0 → M1 → M2 → M3 → M4 → M5 → M6 (SPEC §15). M3 без M2 непр�
 - Без трейлеров и упоминаний инструментов/моделей в сообщении коммита.
 - `CHANGELOG.md`: каждое изменение в `[Unreleased]`, разделы
   `### Added|Fixed|Removed — YYYY-MM-DD`. Релиз: `[X.Y.Z] — YYYY-MM-DD`,
-  версия в манифестах и `package.json`, тег `vX.Y.Z`.
+  версия в `package.json` и `package-lock.json`, тег `vX.Y.Z`. В `src/manifest.*.json` поля
+  `version` нет: его вписывает сборка из `package.json`.
