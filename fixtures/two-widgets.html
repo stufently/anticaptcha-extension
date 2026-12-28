@@ -12,6 +12,7 @@
         result.setAttribute('data-' + key + '-count', String(count));
       });
       if (token) result.setAttribute('data-token-' + widget, String(token).slice(0, 8) + '…');
+      if (token) result['fixtureToken-' + widget] = String(token); // свойство, не атрибут
     }
     function onFixtureTokenA(token) { mark('callback', 'a', token); }
     function onFixtureErrorA() { mark('error-callback', 'a'); }

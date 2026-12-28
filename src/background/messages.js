@@ -1,10 +1,14 @@
 import { runtime, tabs } from '../shared/browser-shim.js';
 import { isAllowedHost } from '../shared/config.js';
-import { MSG, PROTOCOL_VERSION } from '../shared/constants.js';
+import { MSG, PROTOCOL_VERSION, TASK_TYPES } from '../shared/constants.js';
+import { REASON, safeReason } from '../shared/reasons.js';
+import { httpOrigin } from '../shared/url.js';
 import { getConfig, setConfig } from './config.js';
+import { hostExcluded, hostOf } from './queue.js';
+
+export { hostOf };
 
 const HOST_PATTERN = /^(\*\.)?[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})*$/i;
-const NO_TASK = 'Задача не найдена: вкладка перезагружена или задача завершена.';
 
 const FROM = {
   [MSG.WIDGET_DETECTED]: ['content'],
@@ -28,14 +32,6 @@ function origin(sender) {
   return sender?.tab ? 'content' : null;
 }
 
-export function hostOf(value) {
-  try {
-    return new URL(value).hostname.toLowerCase();
-  } catch {
-    return '';
-  }
-}
-
 // Публичное представление конфига: ключ не уходит никогда, адрес — только если в
 // него не попал ключ (частая ошибка копирования из строки авторизации).
 function publicConfig(config) {
@@ -49,52 +45,99 @@ function publicConfig(config) {
   return { ...rest, api_base_url: url, hasKey: Boolean(key?.trim()) };
 }
 
-export function registerHandlers({ queue, apiClient } = {}) {
+export function registerHandlers({ queue, apiClient, loadImage } = {}) {
   async function readState() {
+    await queue.start(); // popup сам будит воркер: пустой список до восстановления — неправда
     return { ok: true, snapshot: queue.snapshot(), config: publicConfig(await getConfig()) };
   }
 
-  // Порядок гейтов важен: любой отказ происходит ДО сетевого запроса (SPEC §8).
+  // Тикет — до первого await: пока читаются настройки и качается картинка, фрейм может уйти на
+  // другой документ, а вкладка — закрыться.
   async function detected(message, sender) {
-    const payload = message.payload ?? {};
-    const config = await getConfig();
-    if (!config.enabled) return { ok: false, error: 'Расширение выключено.' };
-    if (payload.manual !== true && !config.auto_solve) return { ok: false, error: 'Авто-решение выключено.' };
-    const page = sender.tab?.url ?? payload.href;
-    if (!isAllowedHost(config, hostOf(page))) return { ok: false, error: 'Хост исключён настройками.' };
-    if (!config.api_base_url || !config.api_key) return { ok: false, error: 'Укажите адрес сервиса и ключ API.' };
-    if (sender.tab?.id == null) return { ok: false, error: 'Не удалось определить вкладку.' };
-    return queue.enqueue({
-      tabId: sender.tab.id, frameId: sender.frameId ?? 0, widgetUid: payload.widgetUid,
-      type: payload.type, siteKey: payload.siteKey, action: payload.action,
-      href: payload.href ?? sender.tab.url, expiredTaskId: payload.expiredTaskId ?? null,
-    });
+    const receivedAt = Date.now();
+    const ticket = queue.admit({ tabId: sender.tab?.id, frameId: sender.frameId, receivedAt });
+    try {
+      return await admitted(message, sender, receivedAt, ticket);
+    } finally {
+      queue.release(ticket);
+    }
   }
 
-  async function solveNow(message, sender) {
-    const tabId = message.payload?.tabId ?? sender.tab?.id;
-    if (!Number.isInteger(tabId)) return { ok: false, error: 'Вкладка не указана.' };
+  // Порядок гейтов важен: любой отказ происходит ДО сетевого запроса (SPEC §8).
+  async function admitted(message, sender, receivedAt, ticket) {
+    const payload = message.payload ?? {};
+    const gone = () => ({ ok: false, error: ticket.refused });
     const config = await getConfig();
-    if (!config.enabled) return { ok: false, error: 'Расширение выключено.' };
-    if (!isAllowedHost(config, hostOf(sender.tab?.url))) return { ok: false, error: 'Хост исключён настройками.' };
+    if (ticket.refused) return gone();
+    if (!config.enabled) return { ok: false, error: REASON.DISABLED };
+    if (payload.manual !== true && !config.auto_solve) return { ok: false, error: REASON.AUTO_SOLVE_OFF };
+    // У фрейма свой документ: его адрес называет браузер, а не текст сообщения.
+    const frameId = sender.frameId ?? 0;
+    const site = { frameId, manual: payload.manual === true, tabHost: hostOf(sender.tab?.url),
+      host: hostOf(frameId === 0 ? sender.tab?.url ?? payload.href : sender.url) };
+    if (hostExcluded(config, site)) return { ok: false, error: REASON.HOST_EXCLUDED };
+    if (!config.api_base_url || !config.api_key) return { ok: false, error: REASON.CONFIG };
+    if (sender.tab?.id == null) return { ok: false, error: REASON.NO_TAB };
+    const request = {
+      ...site, tabId: sender.tab.id, widgetUid: payload.widgetUid,
+      generation: payload.generation,
+      type: payload.type, siteKey: payload.siteKey, action: payload.action, place: payload.place,
+      href: payload.href ?? sender.tab.url, expiredTaskId: payload.expiredTaskId ?? null,
+      receivedAt,
+    };
+    if (payload.type !== TASK_TYPES.IMAGE_TEXT) return queue.enqueue(request, ticket);
+    // Задача заводится, только когда байты на руках (SPEC §9.4).
+    const known = await queue.peek(request);
+    if (ticket.refused) return gone();
+    if (known) return known;
+    // Origin документа — только из sender браузера: адресу из текста сообщения не доверяем.
+    // У фрейма свой документ, поэтому sender.url, а не адрес вкладки.
+    const loaded = await loadImage(payload.image, { id: request.tabId, frameId: request.frameId,
+      widgetUid: request.widgetUid, generation: request.generation, origin: httpOrigin(sender.url), signal: ticket.signal });
+    // Обрыв выглядит как сбой загрузки, а снимок ушедшей страницы просить незачем.
+    if (ticket.refused) return gone();
+    return loaded.ok ? queue.enqueue({ ...request, inputData: { image: loaded.image } }, ticket) : loaded;
+  }
+
+  // У сообщения из popup нет sender.tab: хост берём у вкладки, о которой popup просит.
+  async function solveNow(message) {
+    const tabId = message.payload?.tabId;
+    if (!Number.isInteger(tabId)) return { ok: false, error: REASON.TAB_MISSING };
+    const config = await getConfig();
+    if (!config.enabled) return { ok: false, error: REASON.DISABLED };
+    let tab;
+    try {
+      tab = await tabs.get(tabId);
+    } catch {
+      return { ok: false, error: REASON.TAB_CLOSED };
+    }
+    // Без адреса — служебная страница браузера: content-скрипта там нет.
+    if (!tab?.url) return { ok: false, error: REASON.NO_CONTENT };
+    // Белый список ограничивает автоматику, а не кнопку; чёрный по хосту документа с виджетом проверит admitted().
+    if (!isAllowedHost({ host_blocklist: config.host_blocklist }, hostOf(tab.url))) {
+      return { ok: false, error: REASON.HOST_EXCLUDED };
+    }
     try {
       await tabs.sendMessage(tabId, { v: PROTOCOL_VERSION, type: MSG.SOLVE_REQUEST, payload: {} });
       return { ok: true };
     } catch {
-      return { ok: false, error: 'На странице нет скрипта расширения — обновите её.' };
+      return { ok: false, error: REASON.NO_CONTENT };
     }
   }
 
-  async function report(message, sender) {
-    const payload = message.payload ?? {};
-    const task = queue.report({ tabId: sender.tab?.id, frameId: sender.frameId ?? 0, widgetUid: payload.widgetUid },
-      payload.state, payload.error ?? null);
-    return task ? { ok: true, task } : { ok: false, error: NO_TASK };
-  }
+  const refOf = ({ payload = {} }, sender) => ({ tabId: sender.tab?.id, frameId: sender.frameId ?? 0,
+    widgetUid: payload.widgetUid, generation: payload.generation, taskId: payload.taskId });
+  const answer = task => (task ? { ok: true, task } : { ok: false, error: REASON.NO_TASK });
+
+  // Причина ложится в storage.session, поэтому здесь второй фильтр: первый стоит в content.
+  const report = async (message, sender) => answer(
+    await queue.report(refOf(message, sender), message.payload?.state, safeReason(message.payload?.error)));
+
+  const departed = async (message, sender) => answer(await queue.depart(refOf(message, sender)));
 
   async function toggleHost(message) {
     const name = message.payload?.host?.toLowerCase();
-    if (!HOST_PATTERN.test(name ?? '')) return { ok: false, error: 'Некорректное имя хоста.' };
+    if (!HOST_PATTERN.test(name ?? '')) return { ok: false, error: REASON.BAD_HOST };
     const config = await getConfig();
     const blocked = (config.host_blocklist ?? []).includes(name);
     if (message.payload?.block === blocked) return { ok: true, host: name, blocked };
@@ -117,7 +160,7 @@ export function registerHandlers({ queue, apiClient } = {}) {
     [MSG.WIDGET_DETECTED]: detected,
     [MSG.SOLVE_REQUEST]: solveNow,
     [MSG.INJECT_RESULT]: report,
-    [MSG.SUBMITTED]: report,
+    [MSG.SUBMITTED]: departed,
     [MSG.TOGGLE_HOST]: toggleHost,
     [MSG.TEST_CONNECTION]: health,
     [MSG.PING_EXTENSION]: () => ({ ok: true }),
@@ -131,7 +174,7 @@ export function registerHandlers({ queue, apiClient } = {}) {
     if (!handler || !FROM[message.type].includes(origin(sender))) return false;
     Promise.resolve()
       .then(() => handler(message, sender))
-      .then(sendResponse, () => sendResponse({ ok: false, error: 'Внутренняя ошибка расширения.' }));
+      .then(sendResponse, () => sendResponse({ ok: false, error: REASON.INTERNAL }));
     return true;
   });
 

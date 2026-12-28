@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>image-text-other-form</title>
+</head>
+<body data-fixture="image-text-other-form">
+  <!--
+    Поле лежит рядом с картинкой, но атрибутом form отдано другой форме: с формой картинки ответ не
+    уйдёт. Расширение только заполняет поле, ни одну из форм не отправляет (SPEC §7.5).
+  -->
+  <form id="fixture-form" method="post" action="/submitted">
+    <img alt="captcha" width="300" height="105" src="/image-text.png">
+    <input type="text" name="code" value="" form="other" autocomplete="off" aria-label="Текст с картинки">
+    <input type="hidden" name="probe_hidden" value="1">
+    <button type="submit">Отправить</button>
+    <output id="fixture-result"></output>
+  </form>
+  <form id="other" method="post" action="/submitted">
+    <button type="submit">Отправить другую</button>
+  </form>
+</body>
+</html>

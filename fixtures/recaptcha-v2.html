@@ -10,6 +10,7 @@
       result.setAttribute('data-' + name, '1');
       result.setAttribute('data-' + name + '-count', String(count));
       if (token) result.setAttribute('data-token', String(token).slice(0, 8) + '…');
+      if (token) result.fixtureToken = String(token); // свойство: в разметку токен не попадает
     }
     function onFixtureToken(token) { mark('callback', token); }
     function onFixtureError() { mark('error-callback'); }
@@ -19,9 +20,10 @@
 </head>
 <body data-fixture="recaptcha-v2">
   <!--
-    Годится для детекции в jsdom, но НЕ для живого e2e: публичный тестовый ключ
-    Google работает только на loopback, а сервис loopback отвергает
-    (docs/API.md, docs/CONTRACT.md §8).
+    Живой e2e (SPEC §14, сценарий 4) проходит: сервис решает этот демо-ключ, если
+    `page_url` не loopback (проверено вне стенда), а `data-callback` вызывает
+    перехватчик page-bridge, не провайдер. Проверку токена Google расширение не
+    делает — сервер фикстур принимает любое значение поля.
   -->
   <form id="fixture-form" method="post" action="/submitted">
     <div class="g-recaptcha"

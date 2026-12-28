@@ -1,8 +1,8 @@
-import { TASK_TYPES as T, WIDGET_DEFAULT_FIELD } from '../shared/constants.js';
+import { SELECTORS, TASK_TYPES as T, WIDGET_DEFAULT_FIELD } from '../shared/constants.js';
 import { widgetUid } from '../shared/uid.js';
 
 export const SITEKEY_ATTR = 'data-sitekey';
-const SOURCE = { ATTRIBUTE: 'attribute', RENDER: 'render', IFRAME: 'iframe', SCRIPT: 'script', CANVAS: 'canvas' };
+export const SOURCE = { ATTRIBUTE: 'attribute', RENDER: 'render', IFRAME: 'iframe', SCRIPT: 'script', CANVAS: 'canvas' };
 
 // Page markers from SPEC §6, ordered by source priority: the first match for a container wins.
 // The "render" source sits between attribute and iframe, but only page-bridge can observe it.
@@ -37,7 +37,14 @@ export { widgetUid };
 const IMAGE_HINT = /captcha|verif|antibot|seccode/i;
 const IMAGE_HINT_ATTRS = ['src', 'id', 'name', 'class', 'alt'];
 const IMAGE_FIELD_HINTS = ['captcha', 'verify', 'answer', 'code']; // most specific first
-const SEARCH_FIELD_NAMES = new Set(['q', 'query', 'search', 's']);
+const SEARCH_FIELD_NAMES = new Set(['s']); // WordPress; остальное ловит SEARCH_HINT
+// search — где угодно, q и query — отдельным словом: `jquery_code` поиском не считаем.
+const SEARCH_HINT = /search|(^|[^a-z])(q|query)([^a-z]|$)/i;
+// Нативный <search> — та же роль без атрибута.
+// Выключен сам или через <fieldset disabled>: свойство disabled второго не показывает.
+const DISABLED = ':disabled';
+const SEARCH_CONTAINER =`${SELECTORS.SEARCH_ROLE}, search`;
+const CAMEL_BOUNDARY = /([a-z\d])([A-Z])/g;
 const IMAGE_SCOPE_DEPTH = 3; // ancestors searched when the image is outside any form
 
 function normalizeSiteKey(raw) {
@@ -75,13 +82,14 @@ function ancestry(el) {
   return chain;
 }
 
-// Elements outside <body> get an empty path: positions in <head> shift as scripts load.
+// Имена тегов от <body>: в отличие от индексов в uid, текст ошибки рядом путь не меняет.
+const tagPath = (el) => ancestry(el).map((node) => node.localName).join('>');
 
 function selectorFor(type, ...sources) {
   return MARKERS.filter((m) => m.type === type && sources.includes(m.source)).map((m) => m.selector).join(',');
 }
 
-function fieldsIn(root, type) {
+export function fieldsIn(root, type) {
   return root && FIELD_SELECTOR[type] ? [...root.querySelectorAll(FIELD_SELECTOR[type])] : [];
 }
 
@@ -111,7 +119,7 @@ function isDetachedFrame(widget, all) {
   ));
 }
 
-function collectWidgets(doc) {
+export function collectWidgets(doc) {
   const found = [];
   for (const { type, source, selector } of MARKERS) {
     for (const el of doc.querySelectorAll(selector)) {
@@ -143,34 +151,63 @@ function buildProfile({ type, siteKey, container, source }, fieldNames, uidKey, 
     action: type === T.RECAPTCHA_V3 ? DEFAULT_V3_ACTION : null,
     fieldNames,
     container,
-    containerPath: ancestry(container).map((node) => node.localName).join('>'),
+    containerPath: tagPath(container),
     source,
     explicit: source === SOURCE.ATTRIBUTE,
     preSolved,
   };
 }
 
+/**
+ * Форма, с которой узел действительно отправляется. У элементов формы это node.form: атрибут
+ * form="…" сильнее вложенности. У картинки и контейнера виджета своего владельца нет.
+ */
+export function ownerForm(node) {
+  if (!node) return null;
+  return ('form' in node ? node.form : node.closest(SELECTORS.FORM)) ?? null;
+}
+
+/**
+ * Элементы формы по селектору: form.elements, а не потомки, потому что атрибут form="…" добавляет в
+ * отправку поля снаружи. Геттер — из прототипа: <input name="elements"> перекрывает свойство у формы.
+ */
+export const controls = (form, selector) =>
+  [...Reflect.get(Object.getPrototypeOf(form), 'elements', form)].filter((el) => el.matches(selector));
+
+/** Поле на странице, и браузер включит его в данные формы. readonly этому не мешает. */
+export const takesPart = (field) => field.isConnected && !field.matches(DISABLED);
+
+// Поисковые строки не заполняем и не отправляем никогда (SPEC §9.5).
+export function isSearchField(input) {
+  return input.type === 'search' || SEARCH_FIELD_NAMES.has(input.name.toLowerCase())
+    || [input.name, input.id].some((value) => SEARCH_HINT.test(value.replace(CAMEL_BOUNDARY, '$1_$2')))
+    || [input, ownerForm(input)].some((node) => Boolean(node?.closest(SEARCH_CONTAINER)));
+}
+
 function isCaptchaInput(input) {
   const name = input.name.toLowerCase();
-  return input.type === 'text' && !input.disabled && !input.readOnly
-    && !SEARCH_FIELD_NAMES.has(name) && !input.closest('[role="search"]')
+  return input.type === 'text' && !input.matches(DISABLED) && !input.readOnly && !isSearchField(input)
     && IMAGE_FIELD_HINTS.some((hint) => name.includes(hint));
 }
 
 const hintRank = (input) => IMAGE_FIELD_HINTS.findIndex((hint) => input.name.toLowerCase().includes(hint));
 
-// Walks outwards from the image, up to its form, so each image gets the closest field.
-function findImageField(image, accepts) {
+const bestField = (inputs) => inputs.filter((el) => isCaptchaInput(el) && el.value === '')
+  .sort((a, b) => hintRank(a) - hintRank(b))[0] ?? null;
+
+// Walks outwards from the image, up to its form, so each image gets the closest empty field.
+// Last come the fields that the form owns through the form="…" attribute.
+function findImageField(image) {
   const { body } = image.ownerDocument;
-  const form = image.closest('form');
+  const form = ownerForm(image);
   let node = image.parentElement;
   for (let depth = 0; node && node !== body && (form || depth < IMAGE_SCOPE_DEPTH); depth += 1) {
-    const inputs = [...node.querySelectorAll('input')].filter((el) => isCaptchaInput(el) && accepts(el));
-    if (inputs.length) return inputs.sort((a, b) => hintRank(a) - hintRank(b))[0];
+    const field = bestField([...node.querySelectorAll(SELECTORS.INPUT)]);
+    if (field) return field;
     if (node === form) break;
     node = node.parentElement;
   }
-  return null;
+  return form && bestField(controls(form, SELECTORS.INPUT));
 }
 
 function looksLikeCaptcha(image) {
@@ -184,12 +221,19 @@ function looksLikeCaptcha(image) {
 export function detectImageCaptcha(doc) {
   const claimed = new Set(); // a "refresh" icon next to the picture must not become a second task
   const profiles = [];
-  for (const image of doc.querySelectorAll('img, canvas')) {
-    const field = looksLikeCaptcha(image) ? findImageField(image, (el) => el.value === '') : null;
+  const images = [...doc.querySelectorAll(SELECTORS.CAPTCHA_IMAGES)].filter(looksLikeCaptcha);
+  const paths = images.map(tagPath);
+  for (const [index, image] of images.entries()) {
+    const field = findImageField(image);
     if (!field || claimed.has(field)) continue;
     claimed.add(field);
     const widget = { type: T.IMAGE_TEXT, siteKey: null, container: image, source: SOURCE.CANVAS };
-    profiles.push(buildProfile(widget, [field.name], field.name, false));
+    // Две одинаковые формы различает порядковый номер; считаем и картинки с заполненным полем,
+    // иначе номер второй капчи менялся бы после ответа на первую.
+    const nth = paths.slice(0, index).filter((path) => path === paths[index]).length;
+    const profile = buildProfile(widget, [field.name], field.name, false);
+    // Сам узел, а не имя: одноимённых полей бывает два, и первое уже заполнил человек.
+    profiles.push({ ...profile, field, place: [field.name, paths[index], nth].join('|') });
   }
   return profiles;
 }
@@ -224,7 +268,8 @@ export function profileFromRender({ uid, type, siteKey, container }) {
 
 export function findResponseField(profile, doc) {
   if (profile.type === T.IMAGE_TEXT) {
-    return profile.container ? findImageField(profile.container, (el) => el.name === profile.fieldNames[0]) : null;
+    const { field } = profile;
+    return field?.isConnected && isCaptchaInput(field) ? field : null;
   }
   return responseFields(profile, collectWidgets(doc), doc)[0] ?? null;
 }
@@ -238,5 +283,6 @@ export function requiresRenderEvidence(profile) {
 export function toWireProfile(profile) {
   const wire = { ...profile };
   delete wire.container;
+  delete wire.field;
   return wire;
 }

@@ -12,6 +12,8 @@ test('all states covered, only legal transitions advance', () => {
   for (const end of [S.FAILED, S.ABANDONED, S.UNKNOWN, S.PAGE_PASSED, S.SOLVED]) {
     assert.ok(isTerminal(end));
     assert.equal(nextState(end, S.QUEUED), end);
+    // Проход оспаривает только вернувшаяся капча; остальные итоги окончательны.
+    assert.equal(canTransition(end, S.FAILED), end === S.PAGE_PASSED, end);
   }
 });
 

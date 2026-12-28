@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>submit-ajax</title>
+  <script>
+    function mark(name, token) {
+      var result = document.getElementById('fixture-result');
+      var count = Number(result.getAttribute('data-' + name + '-count') || 0) + 1;
+      result.setAttribute('data-' + name, '1');
+      result.setAttribute('data-' + name + '-count', String(count));
+      if (token) result.fixtureToken = String(token); // свойство: в разметку токен не попадает
+    }
+    function onFixtureToken(token) { mark('callback', token); }
+    document.addEventListener('submit', function (event) {
+      event.preventDefault();
+      // URLSearchParams, а не FormData: стенд читает тело как urlencoded.
+      fetch(event.target.action, { method: 'POST', body: new URLSearchParams(new FormData(event.target)) })
+        .then(function (response) { if (response.ok) mark('ajax'); });
+    });
+  </script>
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+</head>
+<body data-fixture="submit-ajax">
+  <!--
+    Страница отменяет submit и шлёт данные через fetch. Ответа сервера расширение не видит, поэтому
+    виджет остаётся в injected, а форма второй раз не уходит (SPEC §7.5).
+  -->
+  <form id="fixture-form" method="post" action="/submitted">
+    <div class="cf-turnstile"
+         data-sitekey="1x00000000000000000000AA"
+         data-execution="execute"
+         data-callback="onFixtureToken">
+      <input type="hidden" name="cf-turnstile-response" value="">
+    </div>
+    <button type="submit">Отправить</button>
+    <output id="fixture-result"></output>
+  </form>
+</body>
+</html>

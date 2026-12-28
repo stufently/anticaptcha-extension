@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>field-events</title>
+  <script>
+    function mark(name, token) {
+      var result = document.getElementById('fixture-result');
+      var count = Number(result.getAttribute('data-' + name + '-count') || 0) + 1;
+      result.setAttribute('data-' + name, '1');
+      result.setAttribute('data-' + name + '-count', String(count));
+      if (token) result.fixtureToken = String(token); // свойство: в разметку токен не попадает
+    }
+    function onTurnstileLoad() {
+      window.turnstile.render(document.getElementById('widget'), {
+        sitekey: '1x00000000000000000000AA',
+        execution: 'execute',
+        callback: function (token) { mark('callback', token); }
+      });
+    }
+    // Сколько раз одно поле сообщило об ответе. Считаем по узлам и показываем наибольшее: полей с
+    // одним именем бывает несколько, и общая сумма повтором не была бы.
+    ['input', 'change'].forEach(function (type) {
+      var seen = new WeakMap();
+      document.addEventListener(type, function (event) {
+        if (event.target.name !== 'cf-turnstile-response' || !event.target.value) return;
+        var count = (seen.get(event.target) || 0) + 1;
+        seen.set(event.target, count);
+        var result = document.getElementById('fixture-result');
+        var most = Number(result.getAttribute('data-' + type + '-count') || 0);
+        result.setAttribute('data-' + type + '-count', String(Math.max(most, count)));
+      });
+    });
+  </script>
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&amp;onload=onTurnstileLoad" async defer></script>
+</head>
+<body data-fixture="field-events">
+  <!--
+    Токен в поле пишут двое: content и мост. Счётчик больше единицы — мост не увидел событий content и
+    повторил их. Видит ли страница сами события content, эта страница не доказывает: единицу дали бы
+    и события одного моста. Для этого есть image-text-events.html, где мост не участвует.
+  -->
+  <form id="fixture-form" method="post" action="/submitted">
+    <div id="widget"></div>
+    <button type="submit">Отправить</button>
+    <output id="fixture-result"></output>
+  </form>
+</body>
+</html>

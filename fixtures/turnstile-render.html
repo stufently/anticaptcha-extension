@@ -11,6 +11,7 @@
         result.setAttribute('data-' + name, '1');
         result.setAttribute('data-' + name + '-count', String(count));
         if (token) result.setAttribute('data-token', String(token).slice(0, 8) + '…');
+      if (token) result.fixtureToken = String(token); // свойство: в разметку токен не попадает
       }
       // Колбэки намеренно замыкания: через window[name] их не достать.
       window.turnstile.render(document.getElementById('widget'), {

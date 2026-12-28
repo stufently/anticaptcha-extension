@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { basename } from 'node:path';
+import { basename, dirname } from 'node:path';
 import { build } from 'esbuild';
 import { BAKED_PATH } from '../src/shared/constants.js';
 
@@ -21,6 +21,12 @@ for (const [name, target] of [['chrome', 'chromium'], ['firefox', 'firefox']]) {
   await writeFile(outdir + '/' + BAKED_PATH, JSON.stringify(baked, null, 2));
   for (const asset of ['popup/popup.html', 'options/options.html', 'content/indicator.css', 'shared/ui.css']) {
     await copyFile('src/' + asset, outdir + '/' + basename(asset));
+  }
+  // Манифест ссылается на оба каталога: без _locales браузер расширение не загрузит.
+  for (const asset of ['_locales/en/messages.json', '_locales/ru/messages.json',
+    ...Object.values(common.icons)]) {
+    await mkdir(dirname(outdir + '/' + asset), { recursive: true });
+    await copyFile('src/' + asset, outdir + '/' + asset);
   }
   await build({
     entryPoints: {

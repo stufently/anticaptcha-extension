@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>image-text-huge</title>
+</head>
+<body data-fixture="image-text-huge">
+  <!--
+    PNG 5000×5000 (генерирует tools/captcha-png.mjs) больше лимитов сервиса: в задачу обязан
+    уйти уменьшенный до 2000×2000. Картинка за краем экрана, поэтому снимок её не заменит.
+    На картинке текст AB12, буквы нарисованы блоками и от шрифтов не зависят.
+    Колбэка у этого типа нет: наблюдаем значение input[name="code"].
+  -->
+  <div style="height: 3000px"></div>
+  <form id="fixture-form" method="post" action="/submitted">
+    <img alt="captcha" width="300" height="300"
+         src="/image-text-5000.png">
+    <input type="text" name="code" value="" autocomplete="off" aria-label="Текст с картинки">
+    <button type="submit">Отправить</button>
+    <output id="fixture-result"></output>
+  </form>
+</body>
+</html>

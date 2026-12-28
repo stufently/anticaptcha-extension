@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { JSDOM } from 'jsdom';
 import { BRIDGE, STATE, TASK_TYPES as T, TIMING } from '../../src/shared/constants.js';
+import { createBridgeClient } from '../../src/content/bridge-client.js';
 import { detectWidgets, widgetUid } from '../../src/content/detectors.js';
 import { createRegistry, INJECT_ERROR } from '../../src/page/registry.js';
 import { CMD_ENABLE_V3, CMD_RESET, startBridge } from '../../src/page/page-bridge.js';
@@ -273,17 +274,28 @@ test('onload= скрипта попадает в реестр, но токен �
   assert.equal(loads, 0);
 });
 
-test('ошибка колбэка: ok, injected_with_error, токен не утёк в ошибку и лог', t => {
+test('исключение и неизвестное имя колбэка сохраняют injected и токен', t => {
   const { win, doc, registry, seen, logs, $ } = page(t, '<div id="a"></div><div id="b"></div>');
   apiLoad(win, 'turnstile', provider(doc, T.TURNSTILE));
-  win.turnstile.render($('a'), { sitekey: KEY, callback(token) { throw new Error(`bad ${token}`); } });
+  win.turnstile.render($('a'), { sitekey: KEY, callback(token) { throw { name: token }; } });
   win.turnstile.render($('b'), { sitekey: KEY, callback: 'noSuchFunction' });
   const threw = registry.inject(seen[0].uid, TOKEN);
-  assert.deepEqual(threw, { ok: true, state: STATE.INJECTED_WITH_ERROR, error: INJECT_ERROR.CALLBACK_THREW });
+  assert.deepEqual(threw, { ok: true, state: STATE.INJECTED, error: INJECT_ERROR.CALLBACK_THREW });
   assert.equal($('a').firstChild.value, TOKEN);
-  assert.equal(registry.inject(seen[1].uid, TOKEN).error, INJECT_ERROR.CALLBACK_MISSING);
+  assert.deepEqual(registry.inject(seen[1].uid, TOKEN),
+    { ok: true, state: STATE.INJECTED, error: INJECT_ERROR.CALLBACK_MISSING });
+  assert.equal($('b').firstChild.value, TOKEN);
   assert.equal(logs.length, 1);
   assert.equal(JSON.stringify([threw, logs]).includes(TOKEN), false);
+});
+
+test('колбэк не задан — injected без диагностики', t => {
+  const { win, doc, registry, seen, logs, $ } = page(t, '<div id="a"></div>');
+  apiLoad(win, 'turnstile', provider(doc, T.TURNSTILE));
+  win.turnstile.render($('a'), { sitekey: KEY });
+  assert.deepEqual(registry.inject(seen[0].uid, TOKEN), { ok: true, state: STATE.INJECTED, error: null });
+  assert.equal($('a').firstChild.value, TOKEN);
+  assert.deepEqual(logs, []);
 });
 
 test('поле ищется по префиксу name, не по id; пишутся textarea и input', t => {
@@ -372,6 +384,23 @@ test('reset implicit-виджета без id: один на странице �
     assert.equal(result.error, count === 1 ? null : INJECT_ERROR.NO_WIDGET_ID);
     assert.deepEqual(win.grecaptcha.calls.reset, count === 1 ? [[]] : []);
   }
+});
+
+// content после widget_id_unknown решает капчу заново: второй токен обязан дойти до поля и колбэка.
+test('два неявных виджета: после отказа reset поле пусто, а новый токен принимается', t => {
+  const widget = `<div class="g-recaptcha" data-sitekey="${KEY}" data-callback="onToken"><textarea name="g-recaptcha-response"></textarea></div>`;
+  const { win, doc, registry } = page(t, widget.repeat(2));
+  apiLoad(win, 'grecaptcha', provider(doc, T.RECAPTCHA_V2));
+  const calls = [];
+  win.onToken = token => calls.push(token);
+  const [first, second] = detectWidgets(doc);
+  const values = () => [...doc.querySelectorAll('textarea')].map(field => field.value);
+  registry.inject(first.uid, 'neighbour');
+  registry.inject(second.uid, 'old');
+  assert.equal(registry.reset(second.uid).error, INJECT_ERROR.NO_WIDGET_ID);
+  assert.deepEqual(values(), ['neighbour', ''], 'сосед не сброшен');
+  assert.ok(registry.inject(second.uid, 'new').ok);
+  assert.deepEqual([values(), calls], [['neighbour', 'new'], ['neighbour', 'old', 'new']]);
 });
 
 function v3Page(t, { enabled = true } = {}) {
@@ -518,6 +547,47 @@ function bridgePage(t, body) {
   return { win, doc: win.document, registry, sent, post, command };
 }
 
+// Юниты content'а мост подменяют: разойдись форма ответа, каждая отправка ждала бы таймаута, а
+// открытый диалог страницы её бы не останавливал.
+test('ответы моста понимает клиент content: диалог, отказ reset, успех inject', async t => {
+  const { win, doc, sent, post } = bridgePage(t, '<div id="a"></div>');
+  apiLoad(win, 'turnstile', provider(doc, T.TURNSTILE));
+  win.turnstile.render('#a', { sitekey: KEY, callback() {} });
+  const uid = widgetUid(T.TURNSTILE, KEY, doc.getElementById('a'));
+  const client = createBridgeClient(win);
+  const ask = (...args) => {
+    const answer = client.ask(...args);
+    for (const data of post(sent.at(-1).data)) if (data.event === BRIDGE.EVT_RESULT) client.settle(data);
+    return answer;
+  };
+  const ok = { ok: true, error: null, timeout: false, hasOpenDialog: false };
+  assert.deepEqual(await ask(BRIDGE.PROBE), ok);
+  assert.deepEqual(await ask(BRIDGE.INJECT, { uid, token: TOKEN }), ok);
+  assert.deepEqual(await ask(BRIDGE.RESET, { uid }), ok);
+  const unknown = await ask(BRIDGE.RESET, { uid: `${T.TURNSTILE}:1x000000:5` });
+  assert.deepEqual([unknown.ok, unknown.timeout], [false, false]);
+});
+
+test('успех операции — только ok: true, неполный ответ ничего не закрывает', async t => {
+  const { win } = page(t, '', { install: false });
+  let op = null;
+  win.postMessage = data => { op = data.op; };
+  const client = createBridgeClient(win);
+  const reply = async fields => {
+    const answer = client.ask(BRIDGE.RESET, { uid: 'u' });
+    for (const partial of [{}, { event: 'result' }, { op }, { action: BRIDGE.RESET, uid: 'u' }]) client.settle(partial);
+    client.settle({ action: BRIDGE.RESET, uid: 'u', op, ...fields });
+    const { ok, error, timeout } = await answer;
+    return [ok, error, timeout];
+  };
+  for (const ok of [undefined, null, false, 0, 1, 'false', 'true']) {
+    assert.deepEqual(await reply({ ok, error: 'callback_threw' }), [false, 'callback_threw', false], String(ok));
+    assert.deepEqual(await reply({ ok }), [false, 'bridge_error', false], `${ok} без причины`);
+  }
+  assert.deepEqual(await reply({ ok: true, error: null }), [true, null, false]);
+  assert.deepEqual(await reply({ ok: true, error: 'callback_threw' }), [true, 'callback_threw', false]);
+});
+
 test('мост: команды и события протокола', async t => {
   const { win, doc, sent, post, command } = bridgePage(t, '<div id="a"></div>');
   apiLoad(win, 'turnstile', provider(doc, T.TURNSTILE));
@@ -538,6 +608,10 @@ test('мост: команды и события протокола', async t =>
   assert.equal(doc.querySelector('input').value, TOKEN);
   assert.deepEqual(post(command(CMD_RESET, { uid })), [result(CMD_RESET, { ok: true, state: STATE.IDLE, error: null })]);
   assert.equal(doc.querySelector('input').value, '');
+
+  // Номер операции возвращается как есть: по нему content отличает ответы друг от друга.
+  assert.deepEqual([BRIDGE.INJECT, CMD_RESET].map((action, op) => post(command(action, { uid, op, token: TOKEN }))[0])
+    .map(({ action, op }) => [action, op]), [[BRIDGE.INJECT, 0], [CMD_RESET, 1]]);
 
   apiLoad(win, 'grecaptcha', { execute: () => new Promise(() => {}) });
   post(command(CMD_ENABLE_V3));
@@ -575,4 +649,54 @@ test('мост: чужой source/origin, solve и битые команды н�
   assert.equal(post(inject)[0].ok, true, 'позитивный контроль: та же команда со своим source/origin проходит');
   assert.equal(field.value, TOKEN);
   assert.equal(calls, 1);
+});
+
+test('события SPEC §10: мост создаёт detail сам и только из полей словаря', t => {
+  const { win } = bridgePage(t, '');
+  const got = [];
+  for (const name of ['status', 'solved', 'failed', 'other']) {
+    win.addEventListener(`anticaptcha:${name}`, event => got.push([name, { ...event.detail }]));
+  }
+  const announce = detail => win.dispatchEvent(new win.CustomEvent(BRIDGE.ANNOUNCE, { detail }));
+  const base = { type: T.TURNSTILE, siteKey: KEY, taskId: 7, widgetUid: 'u' };
+  const full = { ...base, state: 'failed', error: 'причина', submitted: true, token: TOKEN };
+  for (const name of ['status', 'solved', 'failed']) announce(JSON.stringify({ name: `anticaptcha:${name}`, detail: full }));
+  assert.deepEqual(got, [
+    ['status', { ...base, state: 'failed', error: 'причина' }],
+    ['solved', { ...base, submitted: true }],
+    ['failed', { ...base, error: 'причина' }],
+  ]);
+  got.length = 0;
+  // Страница тоже может прислать такое событие: падать и создавать чужие имена нельзя.
+  for (const detail of [undefined, 'не json', 'null', '{"name":"anticaptcha:solved"}', { name: 'x' },
+    JSON.stringify({ name: 'anticaptcha:other', detail: base }), JSON.stringify({ name: 'constructor', detail: base })]) {
+    announce(detail);
+  }
+  assert.deepEqual(got, []);
+});
+
+test('form.submit() страницы: событие уходит до самой отправки, вызов проходит насквозь', t => {
+  const calls = [];
+  const { win, doc } = page(t, '<form id="f"></form>', { before: win => {
+    win.HTMLFormElement.prototype.submit = function submit(...args) { calls.push([this.id, args.length]); };
+  } });
+  win.addEventListener(BRIDGE.FORM_SUBMIT, event => calls.push(event.target.id));
+  doc.getElementById('f').submit();
+  assert.deepEqual(calls, ['f', ['f', 0]]);
+});
+
+test('страница подменила window.Event: сигнал отправки и колбэк не теряются', t => {
+  const calls = [];
+  const { win, doc, registry, seen, $ } = page(t, '<form id="f"><div id="a"></div></form>', { before: view => {
+    view.HTMLFormElement.prototype.submit = () => calls.push('submit');
+  } });
+  apiLoad(win, 'turnstile', provider(doc, T.TURNSTILE));
+  win.turnstile.render($('a'), { sitekey: KEY, callback: token => calls.push(token) });
+  win.addEventListener(BRIDGE.FORM_SUBMIT, () => calls.push('signal'));
+  $('f').addEventListener('input', () => calls.push('input'));
+  win.Event = function Event() { throw new TypeError('подмена'); };
+  $('f').submit();
+  assert.deepEqual(calls.splice(0), ['signal', 'submit']);
+  assert.deepEqual(registry.inject(seen[0].uid, TOKEN), { ok: true, state: STATE.INJECTED, error: null });
+  assert.deepEqual(calls, ['input', TOKEN]);
 });

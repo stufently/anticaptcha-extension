@@ -1,12 +1,12 @@
-import { LIMITS, STATE, TASK_TYPES, TIMING } from '../shared/constants.js';
+import { HTTP_STATUS, LIMITS, STATE, TASK_TYPES, TIMING } from '../shared/constants.js';
 import { normalizeBaseUrl } from '../shared/config.js';
 
 const TASK_PATH = '/api/v1/task';
 const HEALTH_PATH = '/health';
 export const API_STATUS = Object.freeze({ PENDING: 'pending', PROCESSING: 'processing', HEALTHY: 'healthy' });
 const HTTP_ERRORS = {
-  401: 'unauthorized', 403: 'forbidden', 404: 'not_found',
-  429: 'quota', 413: 'too_large',
+  [HTTP_STATUS.UNAUTHORIZED]: 'unauthorized', [HTTP_STATUS.FORBIDDEN]: 'forbidden',
+  [HTTP_STATUS.NOT_FOUND]: 'not_found', [HTTP_STATUS.TOO_MANY]: 'quota', [HTTP_STATUS.TOO_LARGE]: 'too_large',
 };
 const types = new Set(Object.values(TASK_TYPES));
 const validId = id => Number.isSafeInteger(id) && id > 0;
@@ -41,8 +41,8 @@ export function createApiClient({ fetchImpl = globalThis.fetch, getConfig, log, 
     try {
       const res = await fetchImpl(base + path, options);
       code = res.status;
-      if (code < 200 || code >= 300) {
-        return response(HTTP_ERRORS[code] ?? (code >= 500 ? 'server' : 'http'), code);
+      if (code < HTTP_STATUS.OK || code >= HTTP_STATUS.REDIRECT) {
+        return response(HTTP_ERRORS[code] ?? (code >= HTTP_STATUS.SERVER_ERROR ? 'server' : 'http'), code);
       }
       let data;
       try {
@@ -69,14 +69,15 @@ export function createApiClient({ fetchImpl = globalThis.fetch, getConfig, log, 
       if (status !== STATE.SOLVED || !types.has(resultType)) return response('invalid_response', code);
       const image = resultType === TASK_TYPES.IMAGE_TEXT;
       const value = image ? data.result?.text : data.result?.token;
-      if (typeof value !== 'string' || !value.trim()) return response('invalid_response', code);
+      // Форма ответа верная, а решения в ней нет: это отказ сервиса, а не ошибка протокола.
+      if (typeof value !== 'string' || !value.trim()) return response('empty_solution', code, fields);
       return response(null, code, { ...fields, ...(image ? { text: value } : { token: value }) });
     } catch (error) {
       const timeout = controller.signal.aborted || error.name === 'AbortError';
       return response(timeout ? 'timeout' : 'network', code);
     } finally {
       clearTimeout(timer);
-      if (code >= 400) {
+      if (code >= HTTP_STATUS.BAD_REQUEST) {
         Promise.resolve().then(() => log?.({ event: STATE.FAILED, taskId: id, elapsedMs: now() - started })).catch(() => {});
       }
     }

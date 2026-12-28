@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>image-text-once-below</title>
+</head>
+<body data-fixture="image-text-once-below">
+  <!--
+    Картинка на один запрос и за краем экрана: ни скачать, ни снять. Ожидаем отказ с
+    подсказкой «прокрутите» и ни одной задачи.
+    На картинке текст AB12, буквы нарисованы блоками и от шрифтов не зависят.
+    Колбэка у этого типа нет: наблюдаем значение input[name="code"].
+  -->
+  <div style="height: 3000px"></div>
+  <form id="fixture-form" method="post" action="/submitted">
+    <img alt="captcha" width="300" height="105"
+         src="{{once}}">
+    <input type="text" name="code" value="" autocomplete="off" aria-label="Текст с картинки">
+    <button type="submit">Отправить</button>
+    <output id="fixture-result"></output>
+  </form>
+</body>
+</html>

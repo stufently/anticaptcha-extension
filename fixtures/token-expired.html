@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>token-expired</title>
+  <script>
+    function mark(name, token) {
+      var result = document.getElementById('fixture-result');
+      var count = Number(result.getAttribute('data-' + name + '-count') || 0) + 1;
+      result.setAttribute('data-' + name, '1');
+      result.setAttribute('data-' + name + '-count', String(count));
+      if (token) result.fixtureToken = String(token); // свойство: в разметку токен не попадает
+    }
+    function onFixtureToken(token) { mark('callback', token); }
+    function onFixtureExpired() { mark('expired-callback'); }
+    // Истечение глазами страницы: провайдер очищает поле ответа и зовёт expired-callback.
+    // Настоящего пришлось бы ждать минутами, поэтому момент выбирает тест.
+    function expireFixtureToken() {
+      var watched = watchReset();
+      document.querySelectorAll('[name="cf-turnstile-response"]').forEach(function (field) { field.value = ''; });
+      onFixtureExpired();
+      return watched;
+    }
+    // Настоящий reset() вызывается как прежде, мы лишь отмечаем сам вызов и его время.
+    // false — обёртка не встала, и отсутствие отметки ничего бы не значило.
+    function watchReset() {
+      var api = window.turnstile;
+      if (!api || typeof api.reset !== 'function') return false;
+      var original = api.reset;
+      function reset() {
+        document.getElementById('fixture-result').fixtureResetAt = Date.now();
+        mark('reset');
+        return original.apply(this, arguments);
+      }
+      try { api.reset = reset; } catch (error) { return false; }
+      return api.reset === reset;
+    }
+  </script>
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+</head>
+<body data-fixture="token-expired">
+  <!--
+    После истечения капча решается заново, но уже отправленную форму расширение второй раз не
+    отправляет: отправку помнит сам узел (SPEC §7.5).
+  -->
+  <form id="fixture-form" method="post" action="/submitted">
+    <div class="cf-turnstile"
+         data-sitekey="1x00000000000000000000AA"
+         data-execution="execute"
+         data-callback="onFixtureToken"
+         data-expired-callback="onFixtureExpired">
+      <input type="hidden" name="cf-turnstile-response" value="">
+    </div>
+    <button type="submit">Отправить</button>
+    <output id="fixture-result"></output>
+  </form>
+</body>
+</html>

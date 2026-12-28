@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>image-text-png</title>
+</head>
+<body data-fixture="image-text-png">
+  <!--
+    Растровый PNG по http: байты скачивает фон.
+    Файл 200×70 показан как 300×105: по размеру видно, растр ушёл в сервис или снимок.
+    На картинке текст AB12, буквы нарисованы блоками и от шрифтов не зависят.
+    Колбэка у этого типа нет: наблюдаем значение input[name="code"].
+  -->
+  <form id="fixture-form" method="post" action="/submitted">
+    <img alt="captcha" width="300" height="105"
+         src="/image-text.png">
+    <input type="text" name="code" value="" autocomplete="off" aria-label="Текст с картинки">
+    <button type="submit">Отправить</button>
+    <output id="fixture-result"></output>
+  </form>
+</body>
+</html>

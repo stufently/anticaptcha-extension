@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import * as constants from '../../src/shared/constants.js';
 import {
-  DEFAULTS, isAllowedHost, normalizeBaseUrl, resolveConfig, validateConfig,
+  cleanConfig, DEFAULTS, isAllowedHost, normalizeBaseUrl, parseHosts, parseOrigins, resolveConfig, validateConfig,
 } from '../../src/shared/config.js';
 import pkg from '../../package.json' with { type: 'json' };
 
@@ -13,6 +14,7 @@ const local = {
 };
 globalThis.chrome = { runtime: { getManifest: () => pkg }, storage: { local } };
 const { logEvent, redact } = await import('../../src/shared/log.js');
+const { randomId } = await import('../../src/shared/browser-shim.js');
 test.after(() => { delete globalThis.chrome; });
 
 const valid = { api_base_url: 'https://anticaptcha.example.com', api_key: 'ac_' + '0'.repeat(32) };
@@ -43,6 +45,103 @@ test('invalid flags, enums, types and lists are rejected', () => {
     { types: { slider: true } }, { types: { hcaptcha: 0 } }, { types: [] },
     { host_allowlist: [false] }, { host_blocklist: 'a' },
   ]) assert.equal(validateConfig({ ...valid, ...patch }).ok, false);
+});
+
+test('image_fetch: по умолчанию только origin страницы, список — точные origins', () => {
+  assert.deepEqual([DEFAULTS.image_fetch, DEFAULTS.image_fetch_origins], ['same_origin', []]);
+  const accepts = patch => validateConfig({ ...valid, ...patch }).ok;
+  for (const image_fetch of ['off', 'same_origin', 'allowlist']) assert.ok(accepts({ image_fetch }), image_fetch);
+  for (const image_fetch of ['', 'any', true, null]) assert.ok(!accepts({ image_fetch }), String(image_fetch));
+  assert.ok(accepts({ image_fetch_origins: ['https://img.example.com', 'http://img.example.com:8080'] }));
+  for (const origin of ['https://*.example.com', 'https://img.example.com/', 'https://img.example.com/a.png', 'img.example.com',
+    'https://img.example.com:443', 'https://user@img.example.com', 'ftp://img.example.com', '*', '', 1, null]) {
+    assert.ok(!accepts({ image_fetch_origins: [origin] }), String(origin));
+  }
+});
+
+test('список origins из настроек: по одному в строке, ошибка — null, а не молчаливый пропуск', () => {
+  assert.deepEqual(parseOrigins(''), []);
+  assert.deepEqual(parseOrigins(' https://IMG.example.com/\nhttp://b.example.com:8080\n\nhttps://img.example.com'),
+    ['https://img.example.com', 'http://b.example.com:8080']);
+  // Сравниваем потом с origin картинки, поэтому храним ровно тот вид, что даёт браузер.
+  assert.deepEqual(parseOrigins('https://картинки.рф https://img.example.com:443/ http://img.example.com:80 https://img.example.com:8443'),
+    ['https://xn--80aqafcrtq.xn--p1ai', 'https://img.example.com', 'http://img.example.com', 'https://img.example.com:8443']);
+  for (const bad of ['https://*.example.com', 'https://%2A.example.com', 'img.example.com', 'https://img.example.com/x', 'https://a.example.com bad',
+    'https://user@img.example.com', 'https://img.example.com?', 'https://img.example.com/#', 'https:img.example.com', 'ftp://img.example.com', 'https://']) {
+    assert.equal(parseOrigins(bad), null, bad);
+  }
+});
+
+test('список хостов: хранится вид, который даёт браузер, прочее — ошибка', () => {
+  assert.deepEqual(parseHosts(' B.Example.com, *.пример.рф\n\nb.example.com'), ['b.example.com', '*.xn--e1afmkfd.xn--p1ai']);
+  for (const bad of ['https://example.com', 'example.com/login', 'example.com:8080', 'a.*.example.com', '*', 'user@example.com']) {
+    assert.equal(parseHosts(bad), null, bad);
+    for (const key of ['host_allowlist', 'host_blocklist']) {
+      assert.deepEqual(validateConfig({ ...valid, [key]: [bad] }).errors, [key], bad);
+    }
+  }
+  assert.ok(validateConfig({ ...valid, host_allowlist: ['*.example.com', 'example.org'] }).ok);
+  assert.ok(!validateConfig({ ...valid, host_allowlist: ['пример.рф'] }).ok, 'с hostname страницы сравниваем строкой');
+});
+
+// Файл сборки правят руками, и схема его не проверяла: одно битое поле запирало экран настроек.
+test('baked-конфиг: значения нормализуются, битое поле не мешает остальным', () => {
+  const baked = patch => resolveConfig(undefined, { ...valid, ...patch });
+  for (const [name, patch, expected] of [
+    ['origins строкой', { image_fetch_origins: 'https://img.example.com/, https://b.example.com' },
+      { image_fetch_origins: ['https://img.example.com', 'https://b.example.com'] }],
+    ['origin со слешем', { image_fetch_origins: ['https://img.example.com/'] }, { image_fetch_origins: ['https://img.example.com'] }],
+    ['негодный origin среди годных', { image_fetch_origins: ['https://*.example.com', 1, 'https://img.example.com'] },
+      { image_fetch_origins: ['https://img.example.com'] }],
+    ['хосты строкой', { host_blocklist: 'a.example.com' }, { host_blocklist: ['a.example.com'] }],
+    ['хосты в ином виде', { host_allowlist: ['Пример.рф', '*.B.example.com'] },
+      { host_allowlist: ['xn--e1afmkfd.xn--p1ai', '*.b.example.com'], enabled: true }],
+    ['адрес вместо хоста', { host_allowlist: ['https://a.example.com'] }, { host_allowlist: [], enabled: false }],
+    ['ключ с пробелами', { api_key: ` ${valid.api_key}\n` }, { api_key: valid.api_key }],
+    ['число вне диапазона', { max_wait_s: 5 }, { max_wait_s: 180 }],
+    ['неизвестный режим', { image_fetch: 'any' }, { image_fetch: 'same_origin' }],
+    ['типы', { types: { hcaptcha: false, turnstile: 'no', slider: true } }, { types: { ...DEFAULTS.types, hcaptcha: false } }],
+    ['адрес со слешем', { api_base_url: `${valid.api_base_url}/` }, { api_base_url: valid.api_base_url }],
+    // Список «только эти сайты» прочитать нельзя: решать на всех вместо них — тратить чужие кредиты.
+    ['негодный белый список', { host_allowlist: [false] }, { host_allowlist: [], enabled: false }],
+    ['пустой белый список', { host_allowlist: [] }, { host_allowlist: [], enabled: true }],
+  ]) {
+    const config = baked(patch);
+    for (const [key, value] of Object.entries(expected)) assert.deepEqual(config[key], value, name);
+    assert.deepEqual(validateConfig(config).errors, [], `${name}: форма сохраняется`);
+  }
+  assert.equal(resolveConfig(undefined, { api_key: 1, api_base_url: 'http://example.com' }).api_base_url, '', 'негодный адрес — как незаданный');
+});
+
+// Кредиты тратятся на каждом сайте, поэтому сохранённое «включено» нечитаемый белый список не отменяет.
+test('битый белый список сборки: решаем, только если пользователь сохранил свой', () => {
+  const broken = { host_allowlist: [null] };
+  const own = ['a.example.com'];
+  for (const [name, stored, baked, enabled, list] of [
+    ['сохранено «включено»', { enabled: true }, broken, false, []],
+    ['сохранён пустой список', { enabled: true, host_allowlist: [] }, broken, false, []],
+    ['сохранён свой список', { enabled: true, host_allowlist: own }, broken, true, own],
+    ['свой список, рубильник не трогали', { host_allowlist: own }, broken, true, own],
+    ['свой список, выключено в сборке', { host_allowlist: own }, { ...broken, enabled: false }, false, own],
+    ['свой список, выключено пользователем', { enabled: false, host_allowlist: own }, broken, false, own],
+    ['список сборки цел', { enabled: true }, { host_allowlist: own }, true, own],
+    ['списка в сборке нет', { enabled: true }, {}, true, []],
+  ]) {
+    const config = resolveConfig(stored, baked);
+    assert.deepEqual([config.enabled, config.host_allowlist], [enabled, list], name);
+  }
+});
+
+test('очистка готового конфига: негодное поле — умолчание, остальное на месте', () => {
+  assert.deepEqual(cleanConfig({ ok: true, max_wait_s: 'x', max_attempts: 3, host_blocklist: [7] }), { ...DEFAULTS, max_attempts: 3 });
+});
+
+test('randomId: случайный и на http-странице, где crypto.randomUUID нет', t => {
+  assert.notEqual(randomId(), randomId());
+  Object.defineProperty(globalThis.crypto, 'randomUUID', { value: undefined, configurable: true });
+  t.after(() => { delete globalThis.crypto.randomUUID; });
+  assert.match(randomId(), /^[\da-f]{32}$/);
+  assert.notEqual(randomId(), randomId());
 });
 
 test('storage overrides baked per key, including explicit false and empty values', () => {
@@ -107,9 +206,26 @@ test('protocol constants are populated and unique', () => {
     if (typeof group === 'object') assert.ok(Object.keys(group).length);
   }
   const messages = Object.values(constants.MSG);
-  assert.equal(messages.length, 13);
+  assert.equal(messages.length, 14);
   assert.equal(new Set(messages).size, messages.length);
   assert.deepEqual(Object.values(constants.TASK_TYPES).sort(), Object.keys(DEFAULTS.types).sort());
+});
+
+// Требование AGENTS.md. Разметка popup и options — своя, её селекторы сюда не входят.
+test('селекторы, задержки и длины в логике — именованные константы', () => {
+  const literals = [
+    /\b(querySelector(All)?|closest|matches)\(\s*['"`][^$'"`]*['"`]\s*\)/, // селектор строкой
+    /\bset(Timeout|Interval)\((?!.*TIMING\.).*,\s*\d+\)/, /\.slice\(0,\s*\d+\)/, /Attribute\([^)]*\)? *(===)?,? *'1'/,
+    /\b(code|status) *[<>=]=*\s*\d{3}\b/,
+  ];
+  for (const dir of ['background', 'content', 'page']) {
+    const root = new URL(`../../src/${dir}/`, import.meta.url);
+    for (const name of readdirSync(root)) {
+      readFileSync(new URL(name, root), 'utf8').split('\n').forEach((line, at) => {
+        for (const literal of literals) assert.doesNotMatch(line, literal, `${dir}/${name}:${at + 1}`);
+      });
+    }
+  }
 });
 
 test('DOM-контракт §10 задан именами атрибутов, а не литералами в коде', () => {
@@ -127,7 +243,7 @@ test('router restricts config access to extension UI and never returns keys', as
   runtime.onMessage = { addListener: fn => { listener = fn; } };
   t.mock.method(globalThis, 'fetch', async url => {
     assert.equal(url, runtime.getURL(constants.BAKED_PATH));
-    return { json: async () => ({ ...valid, auto_submit: false }) };
+    return { json: async () => ({ ...valid, auto_submit: false, image_fetch_origins: 'https://img.example.com/' }) };
   });
   const { registerHandlers } = await import('../../src/background/messages.js');
   registerHandlers();
@@ -138,6 +254,7 @@ test('router restricts config access to extension UI and never returns keys', as
   const request = msg => new Promise(resolve => assert.equal(listener(msg, options, resolve), true));
   const result = await request(message);
   assert.ok(result.ok && result.hasKey);
+  assert.deepEqual(result.image_fetch_origins, ['https://img.example.com'], 'экрану настроек — всегда список');
   assert.ok(!JSON.stringify(result).includes(valid.api_key));
   const update = { ...message, type: constants.MSG.SET_CONFIG, payload: { api_base_url: 'https://example.com/' } };
   assert.ok((await request(update)).ok);

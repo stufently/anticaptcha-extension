@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>image-text-once</title>
+</head>
+<body data-fixture="image-text-once">
+  <!--
+    Картинка на один запрос: её тратит сам <img>, фон получает 404 и берёт снимок вкладки.
+    Показана в размере файла, 200×70: растянутый растр браузер сглаживает, и ошибка распознавания
+    мыльных букв ничего не говорит о расширении. Снимок от файла отличает цвет: картинка чуть
+    прозрачна, под ней цветная форма, и белая бумага на снимке голубая (230, 239, 255).
+    На картинке текст AB12, буквы нарисованы блоками и от шрифтов не зависят.
+    Колбэка у этого типа нет: наблюдаем значение input[name="code"].
+  -->
+  <form id="fixture-form" method="post" action="/submitted" style="background: #0060ff">
+    <img alt="captcha" width="200" height="70" style="opacity: 0.9"
+         src="{{once}}">
+    <input type="text" name="code" value="" autocomplete="off" aria-label="Текст с картинки">
+    <button type="submit">Отправить</button>
+    <output id="fixture-result"></output>
+  </form>
+</body>
+</html>

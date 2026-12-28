@@ -16,8 +16,10 @@
   "max_wait_s": { "type": "integer", "minimum": 30, "maximum": 1800, "default": 180 },
   "max_attempts": { "type": "integer", "minimum": 1, "maximum": 5, "default": 2 },
   "submit_delay_ms": { "type": "integer", "minimum": 0, "maximum": 5000, "default": 400 },
-  "host_allowlist": { "type": "array", "items": "string", "default": [] },
-  "host_blocklist": { "type": "array", "items": "string", "default": [] },
+  "host_allowlist": { "type": "array", "items": "host", "default": [] },
+  "host_blocklist": { "type": "array", "items": "host", "default": [] },
+  "image_fetch": { "type": "string", "enum": ["off", "same_origin", "allowlist"], "default": "same_origin" },
+  "image_fetch_origins": { "type": "array", "items": "origin", "default": [] },
   "page_control": { "type": "boolean", "default": false },
   "show_indicator": { "type": "boolean", "default": true },
   "log_level": { "type": "string", "enum": ["silent", "error", "info"], "default": "error" }

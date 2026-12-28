@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { TASK_TYPES as T, WIDGET_DEFAULT_FIELD as FIELD } from '../../src/shared/constants.js';
 import {
-  detectImageCaptcha, detectWidgets, findResponseField, requiresRenderEvidence,
+  detectImageCaptcha, detectWidgets, findResponseField, isSearchField, ownerForm, requiresRenderEvidence,
   siteKeyFromQuery, siteKeyFromRenderArgs, toWireProfile, widgetUid,
 } from '../../src/content/detectors.js';
 
@@ -229,6 +229,56 @@ test('image_text: search, unrelated and unusable inputs are rejected', () => {
   }
 });
 
+test('image_text: владелец поля — форма из атрибута form, а не та, внутри которой оно лежит', () => {
+  const picture = '<img src="/captcha.png">';
+  const outside = '<input type="text" name="code" form="f">';
+  // Поле отправится с поисковой формой, значит это поисковая строка.
+  const search = page(`<form id="f" role="search"></form><form>${picture}${outside}</form>`);
+  assert.equal(isSearchField(search.querySelector('input')), true);
+  assert.deepEqual(detectImageCaptcha(search), []);
+  // Поле лежит снаружи, но принадлежит форме картинки.
+  const doc = page(`${outside}<main><section><article><form id="f">${picture}</form></article></section></main>`);
+  assert.equal(detectImageCaptcha(doc)[0]?.field, doc.querySelector('input'));
+  assert.deepEqual(['input', 'img', 'main'].map((name) => ownerForm(doc.querySelector(name))?.id), ['f', 'f', undefined]);
+});
+
+test('image_text: профиль помнит сам узел поля, а не его имя', () => {
+  const doc = page(`<form><input name="code" value="promo"><img src="/captcha.png"><input name="code"></form>`);
+  const [filled, empty] = doc.querySelectorAll('input');
+  const [profile] = detectImageCaptcha(doc);
+  assert.equal(profile.field, empty);
+  empty.value = 'AB12';
+  assert.equal(findResponseField(profile, doc), empty);
+  empty.remove();
+  assert.equal(findResponseField(profile, doc), null, `одноимённое поле «${filled.value}» не подставляем`);
+  assert.equal('field' in toWireProfile(profile), false);
+});
+
+test('image_text: the native <search> element is a search form', () => {
+  const picture = '<img src="/captcha.png">';
+  const field = '<input type="text" name="code">';
+  const button = '<button type="submit">Find</button>';
+  for (const html of [`<search><form>${picture}${field}${button}</form></search>`,
+    `<form><search>${picture}${field}</search>${button}</form>`,
+    `<search><form id="f"></form></search><form>${picture}<input type="text" name="code" form="f"></form>`]) {
+    const doc = page(html);
+    assert.equal(isSearchField(doc.querySelector('input')), true, html);
+    assert.deepEqual(detectImageCaptcha(doc), [], html);
+  }
+});
+
+test('image_text: search hints are read from name and id, ordinary fields stay', () => {
+  const field = (attrs) => page(`<input type="text" ${attrs}>`).querySelector('input');
+  for (const attrs of ['name="search_code"', 'name="code" id="q"', 'name="code" id="site-search"',
+    'name="queryCode"', 'name="code" id="q_code"', 'name="code" role="searchbox"']) {
+    assert.equal(isSearchField(field(attrs)), true, attrs);
+    assert.deepEqual(detectImageCaptcha(page(`<form><img src="/captcha.png"><input type="text" ${attrs}></form>`)), [], attrs);
+  }
+  for (const attrs of ['name="code"', 'name="captcha" id="faq-code"', 'name="jquery_code"', 'name="seq_code"']) {
+    assert.equal(isSearchField(field(attrs)), false, attrs);
+  }
+});
+
 test('image_text: unrelated pictures and far away fields are rejected', () => {
   const field = '<input type="text" name="code">';
   assert.deepEqual(detectImageCaptcha(page(`<form><img src="/logo.png">${field}</form>`)), []);
@@ -272,4 +322,18 @@ test('toWireProfile is serializable and leaves the profile intact', () => {
   assert.equal('container' in wire, false);
   assert.deepEqual(structuredClone(wire), wire);
   assert.ok(profile.container);
+});
+
+test('image_text: place различает одинаковые формы и переживает текст ошибки и ответ', () => {
+  const form = '<form><img src="/captcha.png"><input name="captcha_login"></form>';
+  const doc = page(form + form);
+  const places = () => detectImageCaptcha(doc).map((p) => p.place);
+  const [first, second] = places();
+  assert.notEqual(first, second);
+  doc.body.prepend(doc.createElement('p'));
+  assert.deepEqual(places(), [first, second], 'вставка соседнего узла');
+  doc.querySelector('input').value = 'AB12';
+  assert.deepEqual(places(), [second], 'первое поле заполнено');
+  const renamed = page(form.replace('captcha_login', 'captcha_register'));
+  assert.notEqual(detectImageCaptcha(renamed)[0].place, first, 'имя поля целиком, а не 8 символов uid');
 });

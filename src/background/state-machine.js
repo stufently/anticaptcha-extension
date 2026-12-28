@@ -10,16 +10,19 @@ export const TRANSITIONS = Object.freeze({
   [S.INJECTED]: [S.PAGE_PASSED, S.SOLVED, S.EXPIRED, S.FAILED, S.ABANDONED],
   [S.INJECTED_WITH_ERROR]: [S.EXPIRED, S.FAILED, S.ABANDONED],
   [S.EXPIRED]: [S.QUEUED, S.FAILED, S.ABANDONED],
-  [S.PAGE_PASSED]: [], [S.SOLVED]: [], [S.FAILED]: [], [S.UNKNOWN]: [], [S.ABANDONED]: [],
+  // Конечное, но не бесспорное: страница догрузилась, а потом показала ту же капчу (SPEC §7.5).
+  [S.PAGE_PASSED]: [S.FAILED],
+  [S.SOLVED]: [], [S.FAILED]: [], [S.UNKNOWN]: [], [S.ABANDONED]: [],
 });
 Object.values(TRANSITIONS).forEach(Object.freeze);
+const TERMINAL = new Set([S.PAGE_PASSED, S.SOLVED, S.FAILED, S.UNKNOWN, S.ABANDONED]);
 
 export function canTransition(from, to) {
   return Object.hasOwn(TRANSITIONS, from) && TRANSITIONS[from].includes(to);
 }
 
 export function isTerminal(state) {
-  return TRANSITIONS[state]?.length === 0;
+  return TERMINAL.has(state);
 }
 
 // attempts включает первую отправку. Недопустимое событие ничего не меняет.

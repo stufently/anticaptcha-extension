@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>formdata</title>
+  <script>
+    var TOKEN_FIELD = 'cf-turnstile-response';
+    function mark(name, token) {
+      var result = document.getElementById('fixture-result');
+      var count = Number(result.getAttribute('data-' + name + '-count') || 0) + 1;
+      result.setAttribute('data-' + name, '1');
+      result.setAttribute('data-' + name + '-count', String(count));
+      if (token) result.fixtureToken = String(token); // свойство: в разметку токен не попадает
+    }
+    function onTurnstileLoad() {
+      window.turnstile.render(document.getElementById('widget'), {
+        sitekey: '1x00000000000000000000AA',
+        execution: 'execute',
+        callback: function (token) { mark('callback', token); }
+      });
+    }
+    // Состав формы на момент отправки. Наружу — имена полей и признаки, значений здесь нет.
+    document.addEventListener('submit', function (event) {
+      var result = document.getElementById('fixture-result');
+      var data = new FormData(event.target);
+      var tokens = data.getAll(TOKEN_FIELD).filter(Boolean);
+      // Поле без имени не отправляется никогда, о :disabled оно ничего не говорит.
+      var inputs = Array.from(event.target.elements)
+        .filter(function (node) { return node.localName === 'input' && node.name; });
+      result.fixtureForm = {
+        names: Array.from(new Set(data.keys())),
+        token: tokens.length > 0 && tokens.every(function (value) { return value === result.fixtureToken; }),
+        // Расширение судит об участии поля по :disabled. Поля, о которых браузер решил иначе:
+        disagree: inputs.filter(function (node) { return data.has(node.name) === node.matches(':disabled'); }).length
+      };
+    });
+  </script>
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&amp;onload=onTurnstileLoad" async defer></script>
+</head>
+<body data-fixture="formdata">
+  <!--
+    Какие поля браузер включает в отправку. Поле токена создаёт провайдер внутри #widget.
+    Первый <legend> выключенного <fieldset> — исключение HTML: поле в нём остаётся включённым.
+    Сам <legend> полем не считается, даже с атрибутом name.
+  -->
+  <form id="fixture-form" method="post" action="/submitted">
+    <div id="widget"></div>
+    <input type="hidden" name="probe_hidden" value="1">
+    <input type="text" name="probe_readonly" value="1" readonly aria-label="Только чтение">
+    <input type="text" name="probe_disabled" value="1" disabled aria-label="Выключено">
+    <fieldset disabled>
+      <legend name="probe_legend">Выключенная группа
+        <input type="text" name="probe_in_legend" value="1" aria-label="Внутри legend">
+      </legend>
+      <input type="text" name="probe_in_fieldset" value="1" aria-label="Внутри fieldset">
+    </fieldset>
+    <button type="submit">Отправить</button>
+    <output id="fixture-result"></output>
+  </form>
+</body>
+</html>

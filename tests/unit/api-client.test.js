@@ -48,6 +48,16 @@ test('HTTP errors stay distinct and never retry in the client', async () => {
   assert.equal(calls, 6);
 });
 
+test('solved без решения — отказ сервиса, а не ошибка протокола', async () => {
+  for (const [type, field] of [[T.IMAGE_TEXT, 'text'], [T.HCAPTCHA, 'token']]) {
+    for (const [value, kind] of [['', 'empty_solution'], [' \n', 'empty_solution'], [42, 'empty_solution'], ['AB12', undefined]]) {
+      const api = client(() => Response.json({ status: STATE.SOLVED, task_id: 8, result: { [field]: value } }));
+      const result = await api.getTask(8, type);
+      assert.deepEqual([result.ok, result.error?.kind], [!kind, kind], `${field}: ${JSON.stringify(value)}`);
+    }
+  }
+});
+
 test('bad JSON, network and actual timeout are separate', async t => {
   assert.equal((await client(() => new Response('{')).health()).error.kind, 'invalid_json');
   assert.equal((await client(() => { throw new TypeError(); }).health()).error.kind, 'network');

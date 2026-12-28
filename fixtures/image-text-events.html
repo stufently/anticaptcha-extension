@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>image-text-events</title>
+  <script>
+    // Сколько раз поле сообщило об ответе: наибольшее число событий на один узел.
+    ['input', 'change'].forEach(function (type) {
+      var seen = new WeakMap();
+      document.addEventListener(type, function (event) {
+        if (event.target.name !== 'code' || !event.target.value) return;
+        var count = (seen.get(event.target) || 0) + 1;
+        seen.set(event.target, count);
+        var result = document.getElementById('fixture-result');
+        var most = Number(result.getAttribute('data-' + type + '-count') || 0);
+        result.setAttribute('data-' + type + '-count', String(Math.max(most, count)));
+      });
+    });
+  </script>
+</head>
+<body data-fixture="image-text-events">
+  <!--
+    В текстовой капче мост не участвует: событие, которое увидел этот скрипт, послал content из
+    изолированного мира. Контроль для field-events.html.
+  -->
+  <form id="fixture-form" method="post" action="/submitted">
+    <img alt="captcha" width="300" height="105" src="/image-text.png">
+    <input type="text" name="code" value="" autocomplete="off" aria-label="Текст с картинки">
+    <button type="submit">Отправить</button>
+    <output id="fixture-result"></output>
+  </form>
+</body>
+</html>

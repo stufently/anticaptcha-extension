@@ -1,5 +1,53 @@
-[data-anticaptcha-state]::after {
+/* Значок SPEC §10. html[data-anticaptcha-state] — выключен (show_indicator=false, content.js).
+   Контейнеру position не задаём: это сдвинуло бы его собственных абсолютных потомков. Поэтому
+   значок стоит на своём статическом месте, под содержимым, и отступом поднят в левый нижний угол.
+   У <img> и <canvas> (image_text) ::after нет, там значка не бывает. */
+html:not([data-anticaptcha-state]) [data-anticaptcha-state="queued"]::after,
+html:not([data-anticaptcha-state]) [data-anticaptcha-state="submitted"]::after,
+html:not([data-anticaptcha-state]) [data-anticaptcha-state="polling"]::after,
+html:not([data-anticaptcha-state]) [data-anticaptcha-state="solved"]::after,
+html:not([data-anticaptcha-state]) [data-anticaptcha-state="failed"]::after {
+  all: initial;
+  content: "";
+  display: block;
   position: absolute;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  margin: -18px 0 0 2px;
+  border-radius: 50%;
   pointer-events: none;
   z-index: 2147483646;
+}
+
+html:not([data-anticaptcha-state]) [data-anticaptcha-state="queued"]::after,
+html:not([data-anticaptcha-state]) [data-anticaptcha-state="submitted"]::after,
+html:not([data-anticaptcha-state]) [data-anticaptcha-state="polling"]::after {
+  border: 2px solid #204fa8;
+  border-top-color: #c9d6ee;
+  background: #fff;
+  animation: anticaptcha-spin 1s linear infinite;
+}
+
+/* Галочка и крестик нарисованы фоном: символ шрифта был бы текстом. */
+html:not([data-anticaptcha-state]) [data-anticaptcha-state="solved"]::after {
+  background:
+    linear-gradient(45deg, transparent 44%, #fff 44% 56%, transparent 56%) 3px 7px / 5px 5px no-repeat,
+    linear-gradient(-45deg, transparent 44%, #fff 44% 56%, transparent 56%) 6px 4px / 8px 8px no-repeat,
+    #1a7f37;
+}
+
+html:not([data-anticaptcha-state]) [data-anticaptcha-state="failed"]::after {
+  background:
+    linear-gradient(45deg, transparent 43%, #fff 43% 57%, transparent 57%) center / 8px 8px no-repeat,
+    linear-gradient(-45deg, transparent 43%, #fff 43% 57%, transparent 57%) center / 8px 8px no-repeat,
+    #b42318;
+}
+
+@keyframes anticaptcha-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-anticaptcha-state]) [data-anticaptcha-state]::after { animation: none; }
 }

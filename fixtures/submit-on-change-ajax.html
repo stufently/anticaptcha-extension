@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>submit-on-change-ajax</title>
+  <script>
+    function mark(name, token) {
+      var result = document.getElementById('fixture-result');
+      var count = Number(result.getAttribute('data-' + name + '-count') || 0) + 1;
+      result.setAttribute('data-' + name, '1');
+      result.setAttribute('data-' + name + '-count', String(count));
+      if (token) result.fixtureToken = String(token); // свойство: в разметку токен не попадает
+    }
+    function onTurnstileLoad() {
+      window.turnstile.render(document.getElementById('widget'), {
+        sitekey: '1x00000000000000000000AA',
+        execution: 'execute',
+        callback: function (token) { mark('callback', token); }
+      });
+    }
+    // Повтор события отправил бы данные ещё раз: защиты от него здесь намеренно нет.
+    document.addEventListener('change', function (event) {
+      if (event.target.name === 'cf-turnstile-response' && event.target.value) event.target.form.requestSubmit();
+    });
+    document.addEventListener('submit', function (event) {
+      event.preventDefault();
+      // URLSearchParams, а не FormData: стенд читает тело как urlencoded.
+      var body = new URLSearchParams(new FormData(event.target));
+      event.target.reset();
+      fetch(event.target.action, { method: 'POST', body: body })
+        .then(function (response) { if (response.ok) mark('ajax'); });
+    });
+  </script>
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&amp;onload=onTurnstileLoad" async defer></script>
+</head>
+<body data-fixture="submit-on-change-ajax">
+  <!--
+    Страница начинает отправку из обработчика change, отменяет её, забирает данные и сбрасывает форму.
+    Поле Turnstile скрытое, а reset() значения таких полей не возвращает: токен остаётся на месте.
+    Случай с опустевшим полем — image-text-submit-on-change-ajax.html.
+  -->
+  <form id="fixture-form" method="post" action="/submitted">
+    <div id="widget"></div>
+    <button type="submit">Отправить</button>
+    <output id="fixture-result"></output>
+  </form>
+</body>
+</html>

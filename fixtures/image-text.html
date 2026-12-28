@@ -6,12 +6,15 @@
 </head>
 <body data-fixture="image-text">
   <!--
-    Фикстура будущей вехи M4 (image_text). На картинке текст AB12.
+    SVG в data-URI: растеризуется на странице через canvas.
+    Файл 200×70 показан как 300×105: по размеру видно, растр ушёл в сервис или снимок.
+    На картинке текст 7E4H, а не AB12, как на остальных: заранее вписанный ответ здесь не совпадёт.
+    Буквы нарисованы блоками и от шрифтов не зависят.
     Колбэка у этого типа нет: наблюдаем значение input[name="code"].
   -->
   <form id="fixture-form" method="post" action="/submitted">
-    <img alt="captcha" width="160" height="60"
-         src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='60'%3E%3Crect width='160' height='60' fill='%23fff'/%3E%3Ctext x='24' y='42' font-family='monospace' font-size='36' fill='%23000'%3EAB12%3C/text%3E%3C/svg%3E">
+    <img alt="captcha" width="300" height="105"
+         src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='70'%3E%3Cpath fill='%23fff' d='M0 0h200v70H0z'/%3E%3Cpath d='M20 10h35v7h-35zM48 17h7v7h-7zM41 24h7v7h-7zM34 31h7v7h-7zM27 38h7v7h-7zM27 45h7v7h-7zM27 52h7v7h-7zM62 10h35v7h-35zM62 17h7v7h-7zM62 24h7v7h-7zM62 31h28v7h-28zM62 38h7v7h-7zM62 45h7v7h-7zM62 52h35v7h-35zM125 10h7v7h-7zM118 17h14v7h-14zM111 24h7v7h-7zM125 24h7v7h-7zM104 31h7v7h-7zM125 31h7v7h-7zM104 38h35v7h-35zM125 45h7v7h-7zM125 52h7v7h-7zM146 10h7v7h-7zM174 10h7v7h-7zM146 17h7v7h-7zM174 17h7v7h-7zM146 24h7v7h-7zM174 24h7v7h-7zM146 31h35v7h-35zM146 38h7v7h-7zM174 38h7v7h-7zM146 45h7v7h-7zM174 45h7v7h-7zM146 52h7v7h-7zM174 52h7v7h-7z'/%3E%3C/svg%3E">
     <input type="text" name="code" value="" autocomplete="off" aria-label="Текст с картинки">
     <button type="submit">Отправить</button>
     <output id="fixture-result"></output>

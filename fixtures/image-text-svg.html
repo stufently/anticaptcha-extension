@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>image-text-svg</title>
+</head>
+<body data-fixture="image-text-svg">
+  <!--
+    SVG по http: фон его скачает, но не декодирует, остаётся снимок вкладки.
+    Файл 200×70 показан как 300×105: по размеру видно, растр ушёл в сервис или снимок. Вектор от
+    растяжения не мылится. Второй признак снимка — цвет: картинка чуть прозрачна, под ней цветная
+    форма, и белая бумага на снимке оранжеватая (255, 239, 230).
+    На картинке текст AB12, буквы нарисованы блоками и от шрифтов не зависят.
+    Колбэка у этого типа нет: наблюдаем значение input[name="code"].
+  -->
+  <form id="fixture-form" method="post" action="/submitted" style="background: #ff6000">
+    <img alt="captcha" width="300" height="105" style="opacity: 0.9"
+         src="/image-text.svg">
+    <input type="text" name="code" value="" autocomplete="off" aria-label="Текст с картинки">
+    <button type="submit">Отправить</button>
+    <output id="fixture-result"></output>
+  </form>
+</body>
+</html>

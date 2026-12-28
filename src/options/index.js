@@ -1,70 +1,104 @@
 import { sendMessage } from '../shared/browser-shim.js';
-import { MSG } from '../shared/constants.js';
+import { DEFAULTS } from '../shared/config.js';
+import { MSG, SELECTORS } from '../shared/constants.js';
+import { t, translatePage } from '../shared/i18n.js';
+import { createConfigForm } from './form.js';
 
 const form = document.forms[0];
-const output = document.querySelector('output');
+const output = document.querySelector(SELECTORS.OUTPUT);
 const key = form.elements.api_key;
-const save = form.querySelector('[type=submit]');
-const test = form.querySelector('[type=button]');
+const save = form.querySelector(SELECTORS.OPTIONS_SAVE);
+const test = form.querySelector(SELECTORS.OPTIONS_TEST);
 // Классы ошибок api-client одним текстом на случай: в теле обработчика — только выбор.
 const HEALTH_ERRORS = {
-  config: 'Сначала заполните адрес сервиса и ключ.',
-  unauthorized: 'Сервис отверг ключ.',
-  forbidden: 'У ключа нет прав на этот метод.',
-  not_found: 'Сервис не нашёл /health — проверьте адрес.',
-  quota: 'Исчерпана квота активных задач.',
-  too_large: 'Слишком большой запрос.',
-  timeout: 'Сервис не ответил за отведённое время.',
-  network: 'Соединение не установлено.',
-  server: 'Сервис вернул ошибку.',
-  invalid_json: 'Ответ сервиса не является JSON.',
-  invalid_response: 'Сервис ответил не статусом healthy.',
+  config: t('health_config'),
+  unauthorized: t('health_unauthorized'),
+  forbidden: t('health_forbidden'),
+  not_found: t('health_not_found'),
+  quota: t('health_quota'),
+  too_large: t('health_too_large'),
+  timeout: t('health_timeout'),
+  network: t('health_network'),
+  server: t('health_server'),
+  invalid_json: t('health_invalid_json'),
+  invalid_response: t('health_invalid_response'),
 };
 
+translatePage(document);
+const settings = createConfigForm(form);
+let operation = 0;
+form.addEventListener('input', () => {
+  if (output.value === t('options_saved')) output.value = '';
+});
+
 test.onclick = async () => {
+  const op = ++operation;
   test.disabled = true;
-  output.value = 'Проверяю связь с сервисом…';
+  output.value = t('options_testing');
   try {
     const result = await sendMessage(MSG.TEST_CONNECTION);
+    if (op !== operation) return;
     if (result.ok) {
-      output.value = `Сервис отвечает: ${result.status ?? 'healthy'}.`;
+      output.value = t('options_test_ok', result.status ?? 'healthy');
     } else {
       output.value = HEALTH_ERRORS[result.error]
-        ?? `Сервис не ответил${result.httpStatus ? ` (HTTP ${result.httpStatus})` : ''}.`;
+        ?? (result.httpStatus ? t('health_http', result.httpStatus) : t('health_no_answer'));
     }
   } catch {
-    output.value = 'Фон расширения не отвечает — перезагрузите расширение.';
+    if (op === operation) output.value = t('options_no_background');
   } finally {
-    test.disabled = false;
+    if (op === operation) test.disabled = false;
   }
 };
 
 function showSavedKey() {
-  key.value = '';
   key.required = false;
-  key.placeholder = 'Ключ задан. Оставьте пустым, чтобы сохранить его.';
+  key.placeholder = t('options_key_saved');
 }
 
 form.onsubmit = async event => {
   event.preventDefault();
+  if (save.disabled) return;
+  operation += 1;
+  const { patch, error, control } = settings.collect();
+  if (error) {
+    test.disabled = false;
+    output.value = error;
+    control.focus();
+    return;
+  }
   save.disabled = true;
+  test.disabled = true;
+  output.value = '';
   try {
-    const payload = { api_base_url: form.elements.api_base_url.value };
-    if (key.value) payload.api_key = key.value;
+    const submitted = key.value;
+    const payload = submitted ? { ...patch, api_key: submitted } : patch;
     const result = await sendMessage(MSG.SET_CONFIG, payload);
     if (!result.ok) throw new Error();
+    settings.accept(patch);
     showSavedKey();
-    output.value = 'Настройки сохранены.';
+    if (key.value === submitted) {
+      key.value = '';
+      const current = settings.collect();
+      if (!current.error && !Object.keys(current.patch).length) output.value = t('options_saved');
+    }
   } catch {
-    output.value = 'Не удалось сохранить. Проверьте HTTPS-адрес и ключ.';
+    output.value = t('options_save_failed');
   } finally {
     save.disabled = false;
+    test.disabled = false;
   }
 };
 
 sendMessage(MSG.GET_CONFIG).then(result => {
   if (!result.ok) throw new Error();
-  form.elements.api_base_url.value = result.api_base_url;
+  settings.fill(result);
   if (result.hasKey) showSavedKey();
   save.disabled = false;
-}).catch(() => { output.value = 'Не удалось прочитать настройки.'; });
+}).catch(() => {
+  // «Сохранить» остаётся закрытой: на экране умолчания, а не настройки пользователя.
+  settings.fill(DEFAULTS);
+  output.value = t('options_read_failed');
+}).finally(() => {
+  test.disabled = false;
+});

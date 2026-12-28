@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>image-text-submit-on-change</title>
+  <script>
+    document.addEventListener('change', function (event) {
+      if (event.target.name !== 'code' || !event.target.value) return;
+      event.target.form.requestSubmit();
+      event.target.value = '';
+    });
+  </script>
+</head>
+<body data-fixture="image-text-submit-on-change">
+  <!--
+    Страница отправляет форму прямо из обработчика change и сразу чистит поле. Ответ уехал с формой,
+    поэтому пустое поле — не отказ: иначе фон не узнал бы вернувшуюся капчу и платил бы снова.
+  -->
+  <form id="fixture-form" method="post" action="/submitted">
+    <img alt="captcha" width="300" height="105" src="/image-text.png">
+    <input type="text" name="code" value="" autocomplete="off" aria-label="Текст с картинки">
+    <button type="submit">Отправить</button>
+    <output id="fixture-result"></output>
+  </form>
+</body>
+</html>

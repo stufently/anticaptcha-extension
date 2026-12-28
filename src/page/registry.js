@@ -1,41 +1,40 @@
-import { STATE, TASK_TYPES as T, TIMING, WIDGET_DEFAULT_FIELD } from '../shared/constants.js';
+import {
+  BRIDGE, BRIDGE_ERROR as INJECT_ERROR, FIELD_EVENTS, LIMITS, PROVIDER_HOSTS, PROVIDERS, SELECTORS, STATE,
+  TASK_TYPES as T, TIMING, WIDGET_CLASS, WIDGET_DEFAULT_FIELD,
+} from '../shared/constants.js';
 import { pathOfUid, uidFromPath, widgetUid } from '../shared/uid.js';
+import { hostMatches } from '../shared/url.js';
 
-// Перенести в constants.js: PROVIDERS, WIDGET_CLASS, COMPAT_FIELD, V3_DEADLINE_MS,
-// V3_LATE_HOLD_MS, MAX_ENTRIES, INJECT_ERROR.
-const PROVIDERS = { grecaptcha: T.RECAPTCHA_V2, hcaptcha: T.HCAPTCHA, turnstile: T.TURNSTILE };
-const WIDGET_CLASS = {
-  'g-recaptcha': T.RECAPTCHA_V2, 'h-captcha': T.HCAPTCHA, 'cf-turnstile': T.TURNSTILE,
-};
+export { INJECT_ERROR };
+
 // hCaptcha и Turnstile в режиме совместимости заводят в своём контейнере и поле reCAPTCHA.
 const COMPAT_FIELD = WIDGET_DEFAULT_FIELD[T.RECAPTCHA_V2];
-// Равен дефолту max_wait_s: дольше Promise страницы не держим, отдаём исход оригинала.
-const V3_DEADLINE_MS = 180_000;
-// Опоздавший токен оригинала живёт две минуты: ждём свой меньше, чтобы запасной не протух.
-const V3_LATE_HOLD_MS = 90_000;
-const MAX_ENTRIES = 50;
-export const INJECT_ERROR = {
-  BAD_TOKEN: 'bad_token', NO_CONTAINER: 'container_not_found', NO_FIELD: 'field_not_found',
-  CALLBACK_MISSING: 'callback_not_found', CALLBACK_THREW: 'callback_threw',
-  NO_PENDING: 'no_pending_execute', AMBIGUOUS: 'ambiguous_execute', RELEASED: 'released_to_provider',
-  NO_RESET: 'reset_unavailable', NO_WIDGET_ID: 'widget_id_unknown', RESET_THREW: 'reset_threw',
-};
 
 const HANDLERS = ['callback', 'expired-callback', 'error-callback'];
 const OPTIONS = [...HANDLERS, 'sitekey', 'response-field-name'];
 const ATTRS = [...OPTIONS, 'onload'];
 const attrName = name => `data-${name}`;
 const SCAN_SELECTOR = Object.keys(WIDGET_CLASS).map(name => `.${name}[data-sitekey]`).join(',');
-const SCRIPT_HOSTS = [
-  [/(^|\.)(google\.com|recaptcha\.net)$/, T.RECAPTCHA_V2],
-  [/(^|\.)hcaptcha\.com$/, T.HCAPTCHA],
-  [/^challenges\.cloudflare\.com$/, T.TURNSTILE],
-];
 // Кому разрешено поставить в window заглушку до присваивания API (см. pretrap).
 const PRETRAP = ['hcaptcha', 'turnstile'];
 
 const typeOfUid = uid => String(uid || '').split(':')[0];
 const failure = error => ({ ok: false, state: STATE.FAILED, error });
+
+// Имя ошибки выбирает страница: в нём может лежать токен, а чтение само может бросить. Проверка вида
+// «похоже на идентификатор» пропустила бы короткий токен, поэтому список закрыт.
+const ERROR_NAMES = new Set(['Error', 'AggregateError', 'EvalError', 'RangeError', 'ReferenceError', 'SyntaxError',
+  'TypeError', 'URIError', 'InvalidStateError', 'NotFoundError', 'NotSupportedError', 'SecurityError']);
+const UNKNOWN_NAME = 'unknown';
+
+function errorName(error) {
+  try {
+    const name = error?.name;
+    return ERROR_NAMES.has(name) ? name : UNKNOWN_NAME;
+  } catch {
+    return UNKNOWN_NAME;
+  }
+}
 
 // log(event, details) получает только коды и имена ошибок: ни токена, ни URL, ни message.
 // onSeen(widget) вызывается при каждом подтверждённом render и при первом execute пары v3.
@@ -49,9 +48,12 @@ export function createRegistry({ win, doc, log = () => {}, onSeen = () => {} }) 
   const trapped = new WeakSet();
   const watched = new Set(); // имя глобала, под которым уже стоит наша обвязка
   const scripted = new Set(); // имена провайдеров, чей api.js виден в DOM
+  const notified = new WeakMap(); // узел поля → значение, о котором страница уже знает; новый узел — новая память (noteFill)
   const v3Seen = new Map();
   const v3Pending = new Map();
   const later = win.setTimeout.bind(win);
+  const { Event } = win; // страница могла бы подменить его позже
+  const { dispatchEvent } = win.EventTarget.prototype;
   let v3Enabled = false;
   let openDialogs = 0;
   let installed = false;
@@ -61,7 +63,7 @@ export function createRegistry({ win, doc, log = () => {}, onSeen = () => {} }) 
     try {
       return fn();
     } catch (error) {
-      log('hook_failed', { name: error?.name });
+      log('hook_failed', { name: errorName(error) });
       return undefined;
     }
   }
@@ -158,11 +160,9 @@ export function createRegistry({ win, doc, log = () => {}, onSeen = () => {} }) 
     }
   }
 
-  // Хост api.js → имя глобала: SCRIPT_HOSTS хранит типы, а обвязка привязана к имени.
-  function providerOf(hostname) {
-    const type = SCRIPT_HOSTS.find(([pattern]) => pattern.test(hostname))?.[1];
-    return type && Object.keys(PROVIDERS).find(name => PROVIDERS[name] === type);
-  }
+  // Хост api.js → имя глобала: PROVIDER_HOSTS хранит типы, а обвязка привязана к имени.
+  const providerOf = hostname =>
+    Object.keys(PROVIDERS).find(name => hostMatches(hostname, PROVIDER_HOSTS[PROVIDERS[name]]));
 
   function providerScript(script) {
     if (!URL.canParse(script.src)) return false;
@@ -224,7 +224,7 @@ export function createRegistry({ win, doc, log = () => {}, onSeen = () => {} }) 
 
   // Убранный из DOM контейнер могут вернуть (модалка), поэтому чистим только при переполнении.
   function prune() {
-    if (entries.size < MAX_ENTRIES) return;
+    if (entries.size < LIMITS.BRIDGE_MAX_ENTRIES) return;
     for (const [container, entry] of entries) if (entry.announced && !container.isConnected) entries.delete(container);
     for (const [uid, entry] of aliases) if (entries.get(entry.container) !== entry) aliases.delete(uid);
   }
@@ -306,7 +306,7 @@ export function createRegistry({ win, doc, log = () => {}, onSeen = () => {} }) 
     if (node.nodeType === 1 && node.localName === 'script') noteScript(node);
     if (!node.firstElementChild) return;
     node.querySelectorAll(SCAN_SELECTOR).forEach(adopt);
-    node.querySelectorAll('script[src]').forEach(noteScript);
+    node.querySelectorAll(SELECTORS.SCRIPT).forEach(noteScript);
   }
 
   function onMutations(records) {
@@ -325,7 +325,7 @@ export function createRegistry({ win, doc, log = () => {}, onSeen = () => {} }) 
     const own = option(entry, 'response-field-name');
     const base = WIDGET_DEFAULT_FIELD[entry.type];
     if (!base) return [];
-    return [...entry.container.querySelectorAll('textarea,input')]
+    return [...entry.container.querySelectorAll(SELECTORS.RESPONSE_FIELDS)]
       .filter(({ name }) => name && (name === own || name.startsWith(base) || name === COMPAT_FIELD));
   }
 
@@ -335,6 +335,16 @@ export function createRegistry({ win, doc, log = () => {}, onSeen = () => {} }) 
     Object.getOwnPropertyDescriptor(prototype, 'value').set.call(field, value);
   }
 
+  // Токен обычно вписал content и сам послал события (SPEC §7.3). Повтор событий о том же
+  // значении запустил бы обработчик страницы ещё раз, а он мог отправить форму. Сверять поле с токеном
+  // мало: обработчик вправе его очистить, поэтому пустое значение прежнего не вытесняет. Ввод человека
+  // (isTrusted) не запоминаем. Память привязана к узлу: если обработчик заменил само поле, о новом
+  // сообщим ещё раз, и вызовов будет два (CONTRACT §2.6).
+  function noteFill({ target, isTrusted }) {
+    if (isTrusted || !(target instanceof win.HTMLInputElement || target instanceof win.HTMLTextAreaElement)) return;
+    if (target.value !== '') notified.set(target, target.value);
+  }
+
   function runCallback(entry, token) {
     if (option(entry, 'callback') === null) return null;
     const callback = handler(entry, 'callback');
@@ -342,8 +352,8 @@ export function createRegistry({ win, doc, log = () => {}, onSeen = () => {} }) 
     try {
       Reflect.apply(callback, entry.container, [token]);
       return null;
-    } catch (error) {
-      log('callback_threw', { name: error?.name });
+    } catch {
+      log(INJECT_ERROR.CALLBACK_THREW);
       return INJECT_ERROR.CALLBACK_THREW;
     }
   }
@@ -365,12 +375,13 @@ export function createRegistry({ win, doc, log = () => {}, onSeen = () => {} }) 
     aliases.set(uid, entry);
     entry.token = token;
     entry.result = { ok: true, state: STATE.INJECTED, error: null };
+    const unaware = fields.filter(field => notified.get(field) !== token);
     for (const field of fields) setValue(field, token);
-    for (const field of fields) {
-      for (const type of ['input', 'change']) field.dispatchEvent(new win.Event(type, { bubbles: true }));
+    for (const field of unaware) {
+      for (const type of FIELD_EVENTS) guard(() => field.dispatchEvent(new Event(type, { bubbles: true })));
     }
     const error = runCallback(entry, token);
-    const result = { ok: true, state: error ? STATE.INJECTED_WITH_ERROR : STATE.INJECTED, error };
+    const result = { ok: true, state: STATE.INJECTED, error };
     if (entry.token === token) entry.result = result; // колбэк мог сам вызвать reset или render
     return result;
   }
@@ -398,7 +409,7 @@ export function createRegistry({ win, doc, log = () => {}, onSeen = () => {} }) 
       provider.reset(...(entry.widgetId === null ? [] : [entry.widgetId]));
       return { ok: true, state: STATE.IDLE, error: null };
     } catch (error) {
-      log('reset_threw', { name: error?.name });
+      log('reset_threw', { name: errorName(error) });
       return failure(INJECT_ERROR.RESET_THREW);
     }
   }
@@ -452,10 +463,10 @@ export function createRegistry({ win, doc, log = () => {}, onSeen = () => {} }) 
     native.then(token => {
       if (!token) endGrace();
       else if (!record.graceOver) record.settle(token);
-      else later(record.release, V3_LATE_HOLD_MS);
+      else later(record.release, TIMING.V3_LATE_HOLD_MS);
     }, endGrace);
     later(endGrace, TIMING.V3_GRACE_MS);
-    later(record.release, V3_DEADLINE_MS);
+    later(record.release, TIMING.V3_DEADLINE_MS);
     return record;
   }
 
@@ -497,6 +508,16 @@ export function createRegistry({ win, doc, log = () => {}, onSeen = () => {} }) 
     }
   }
 
+  // --- Отправка формы страницей ---------------------------------------------
+
+  // form.submit() не поднимает события submit, а колбэки капчи зовут именно его: без
+  // этого сигнала content отправил бы ту же форму второй раз (SPEC §7.5). Метод — из прототипа:
+  // <input name="dispatchEvent"> перекрывает его у самой формы.
+  function onFormSubmit(target, self, args) {
+    guard(() => Reflect.apply(dispatchEvent, self, [new Event(BRIDGE.FORM_SUBMIT, { bubbles: true })]));
+    return Reflect.apply(target, self, args);
+  }
+
   // --- Публичное ----------------------------------------------------------
 
   function seen(uid) {
@@ -516,7 +537,12 @@ export function createRegistry({ win, doc, log = () => {}, onSeen = () => {} }) 
       guard(() => doc.addEventListener('load', event => {
         if (event.target?.localName === 'script' && providerScript(event.target)) syncGlobals();
       }, true));
+      for (const type of FIELD_EVENTS) guard(() => win.addEventListener(type, event => guard(() => noteFill(event)), true));
       for (const name of ['alert', 'confirm']) guard(() => trap(win, name, fn => hook(fn, onDialog)));
+      guard(() => {
+        const { prototype } = win.HTMLFormElement;
+        prototype.submit = hook(prototype.submit, onFormSubmit);
+      });
       guard(() => {
         new win.MutationObserver(records => guard(() => onMutations(records))).observe(doc, {
           subtree: true, childList: true, attributes: true, attributeFilter: ATTRS.map(attrName),

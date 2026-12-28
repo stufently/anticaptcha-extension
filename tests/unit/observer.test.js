@@ -88,3 +88,18 @@ test('stop cancels a pending scan and ignores later mutations', async (t) => {
   scanner.rescan();
   assert.deepEqual(calls, []);
 });
+
+test('a re-render with the same widgets hands over the new elements', async (t) => {
+  const doc = new JSDOM(`<body>${widget('one')}</body>`).window.document;
+  const refreshed = [];
+  let detected = 0;
+  const scanner = startScan(doc, () => { detected += 1; }, {
+    debounceMs: DEBOUNCE_MS, onRefreshed: (profiles) => refreshed.push(profiles.map((p) => p.container)),
+  });
+  t.after(() => scanner.stop());
+  assert.deepEqual(refreshed, []);
+  doc.body.innerHTML = widget('one');
+  await settle();
+  assert.deepEqual([detected, refreshed.length], [1, 1]);
+  assert.equal(refreshed[0][0], doc.querySelector('.cf-turnstile'));
+});

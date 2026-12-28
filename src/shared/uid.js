@@ -1,3 +1,5 @@
+import { normalizePageUrl } from './url.js';
+
 const UID_KEY_PREFIX = 8;
 
 /**
@@ -33,6 +35,14 @@ export function pathOfUid(uid) {
   const parts = String(uid || '').split(':');
   return parts.length > 2 ? parts.slice(2).join(':') : '';
 }
+
+/**
+ * Ключ защиты от цикла «неверный код → та же капча» (SPEC §7.5): тип, документ и место
+ * капчи в нём, а у виджетов провайдеров вместо места — ключ сайта. uid не годится: страница
+ * вставляет текст ошибки, и путь по индексам плывёт.
+ */
+export const loopKey = ({ type, href, place, siteKey }) =>
+  [type, normalizePageUrl(href), place ?? siteKey].join('|');
 
 /** Контейнер виджета по uid; undefined, если DOM перестроили и путь ведёт в никуда. */
 export function containerOfUid(uid, root) {

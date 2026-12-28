@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>submit-on-change</title>
+  <script>
+    function mark(name, token) {
+      var result = document.getElementById('fixture-result');
+      var count = Number(result.getAttribute('data-' + name + '-count') || 0) + 1;
+      result.setAttribute('data-' + name, '1');
+      result.setAttribute('data-' + name + '-count', String(count));
+      if (token) result.fixtureToken = String(token); // свойство: в разметку токен не попадает
+    }
+    function onTurnstileLoad() {
+      window.turnstile.render(document.getElementById('widget'), {
+        sitekey: '1x00000000000000000000AA',
+        execution: 'execute',
+        callback: function (token) { mark('callback', token); }
+      });
+    }
+    // Повтор события отправил бы форму ещё раз: защиты от него здесь намеренно нет.
+    document.addEventListener('change', function (event) {
+      if (event.target.name !== 'cf-turnstile-response' || !event.target.value) return;
+      event.target.form.requestSubmit();
+      event.target.value = '';
+    });
+  </script>
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&amp;onload=onTurnstileLoad" async defer></script>
+</head>
+<body data-fixture="submit-on-change">
+  <!--
+    Страница отправляет форму сама, прямо из обработчика change, и сразу чистит поле.
+    Навигация обычная: подтвердить проход должен фон (SPEC §7.5).
+  -->
+  <form id="fixture-form" method="post" action="/submitted">
+    <div id="widget"></div>
+    <button type="submit">Отправить</button>
+    <output id="fixture-result"></output>
+  </form>
+</body>
+</html>

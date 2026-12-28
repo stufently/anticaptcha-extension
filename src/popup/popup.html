@@ -1,16 +1,17 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <meta charset="utf-8">
 <title>Anticaptcha</title>
 <link rel="stylesheet" href="ui.css">
 <h1>Anticaptcha</h1>
-<p role="status">Читаем настройки…</p>
+<p role="status" data-i18n="popup_loading"></p>
+<p id="refusal" role="alert" hidden></p>
 <ul id="tasks"></ul>
 <ul id="hints"></ul>
 <div class="actions">
-  <button id="solve-now">Решить сейчас</button>
-  <button id="toggle-host">Выключить на этом хосте</button>
-  <button id="options">Открыть настройки</button>
+  <button id="solve-now" data-i18n="popup_solve_now"></button>
+  <button disabled id="toggle-host" data-i18n="popup_disable_this_host"></button>
+  <button id="options" data-i18n="popup_open_options"></button>
 </div>
 <script src="popup.js"></script>
 </html>

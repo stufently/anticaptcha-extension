@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>image-text-payment</title>
+</head>
+<body data-fixture="image-text-payment">
+  <!--
+    Поле карты вне формы, но привязано к ней атрибутом form: не отправляем (SPEC §7.5).
+    На картинке текст AB12, буквы нарисованы блоками и от шрифтов не зависят.
+    Колбэка у этого типа нет: наблюдаем значение input[name="code"].
+  -->
+  <form id="fixture-form" method="post" action="/submitted">
+    <img alt="captcha" width="200" height="70"
+         src="/image-text.png">
+    <input type="text" name="code" value="" autocomplete="off" aria-label="Текст с картинки">
+    <button type="submit">Отправить</button>
+    <output id="fixture-result"></output>
+  </form>
+  <input name="cardnumber" form="fixture-form" aria-label="Номер карты">
+</body>
+</html>

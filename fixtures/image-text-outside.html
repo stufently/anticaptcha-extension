@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>image-text-outside</title>
+</head>
+<body data-fixture="image-text-outside">
+  <!--
+    Картинка вне формы: поле заполняем, форму не отправляем (SPEC §7.5).
+    На картинке текст AB12, буквы нарисованы блоками и от шрифтов не зависят.
+    Колбэка у этого типа нет: наблюдаем значение input[name="code"].
+  -->
+  <div>
+    <img alt="captcha" width="200" height="70"
+         src="/image-text.png">
+  <form id="fixture-form" method="post" action="/submitted">
+    <input type="text" name="code" value="" autocomplete="off" aria-label="Текст с картинки">
+    <button type="submit">Отправить</button>
+    <output id="fixture-result"></output>
+  </form>
+  </div>
+</body>
+</html>

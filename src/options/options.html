@@ -1,19 +1,70 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <meta charset="utf-8">
-<title>Настройки Anticaptcha</title>
+<title data-i18n="options_title"></title>
 <link rel="stylesheet" href="ui.css">
-<h1>Настройки Anticaptcha</h1>
+<style>
+  input[type=checkbox] { width: auto; margin: 0 8px 0 0; }
+  select, textarea { box-sizing: border-box; width: 100%; margin-top: 4px; font: inherit; }
+  small { display: block; }
+  fieldset { margin: 16px 0 0; border: 1px solid #8794ab; border-radius: 6px; }
+  fieldset label { margin-top: 4px; }
+</style>
+<h1 data-i18n="options_title"></h1>
 <form method="post" autocomplete="off">
-  <label>Адрес сервиса
+  <label><span data-i18n="options_url"></span>
     <input type="url" name="api_base_url" placeholder="https://anticaptcha.example.com" required>
   </label>
-  <small>HTTP разрешён только для локальной разработки на localhost или 127.0.0.1.</small>
-  <label>Ключ API
+  <small data-i18n="options_http_note"></small>
+  <label><span data-i18n="options_key"></span>
     <input type="password" name="api_key" autocomplete="new-password" required>
   </label>
-  <button type="submit" disabled>Сохранить</button>
-  <button type="button">Тест соединения</button>
+
+  <label><input type="checkbox" name="enabled"><span data-i18n="options_enabled"></span></label>
+  <label><input type="checkbox" name="auto_solve"><span data-i18n="options_auto_solve"></span></label>
+  <small data-i18n="options_auto_solve_note"></small>
+  <label><input type="checkbox" name="auto_submit"><span data-i18n="options_auto_submit"></span></label>
+  <label><input type="checkbox" name="show_indicator"><span data-i18n="options_show_indicator"></span></label>
+  <label><input type="checkbox" name="send_full_url"><span data-i18n="options_send_full_url"></span></label>
+  <small data-i18n="options_send_full_url_note"></small>
+
+  <fieldset name="types"><legend data-i18n="options_types"></legend></fieldset>
+
+  <label><span data-i18n="options_render_mode"></span>
+    <select name="render_mode"></select>
+  </label>
+  <small data-i18n="options_render_mode_note"></small>
+  <label><span data-i18n="options_max_wait_s"></span>
+    <input type="number" name="max_wait_s" step="1" required>
+  </label>
+  <label><span data-i18n="options_max_attempts"></span>
+    <input type="number" name="max_attempts" step="1" required>
+  </label>
+  <label><span data-i18n="options_submit_delay_ms"></span>
+    <input type="number" name="submit_delay_ms" step="1" required>
+  </label>
+
+  <label><span data-i18n="options_host_allowlist"></span>
+    <textarea name="host_allowlist" rows="3" spellcheck="false"></textarea>
+  </label>
+  <label><span data-i18n="options_host_blocklist"></span>
+    <textarea name="host_blocklist" rows="3" spellcheck="false"></textarea>
+  </label>
+  <small data-i18n="options_hosts_note"></small>
+
+  <label><span data-i18n="options_image_fetch"></span>
+    <select name="image_fetch"></select>
+  </label>
+  <label><span data-i18n="options_image_origins"></span>
+    <textarea name="image_fetch_origins" rows="3" spellcheck="false"></textarea>
+  </label>
+  <small data-i18n="options_image_origins_note"></small>
+  <label><span data-i18n="options_log_level"></span>
+    <select name="log_level"></select>
+  </label>
+
+  <button type="submit" disabled data-i18n="options_save"></button>
+  <button type="button" disabled data-i18n="options_test"></button>
 </form>
 <output role="status"></output>
 <script src="options.js"></script>
