@@ -64,7 +64,8 @@
 ## Запреты
 
 - Не логируем и не сохраняем API-ключ, полный токен и query-строку URL.
-  Максимум в кольцевом логе — `token.slice(0, 8) + "…"` и `origin + pathname`.
+  Максимум в кольцевом логе — `token.slice(0, 8) + "…"` и `origin + pathname`; диагностика
+  `check:package` печатает имена полей манифеста со значениями параметров, скрытыми до `…`.
   Исключение одно — ключ в конфиге: он может лежать в `storage.local` (`STORAGE_KEYS.CONFIG`), в
   `config/ac-extension.config.json` (оттуда сборка вшивает его в `dist/` и xpi), в обоих местах или
   нигде. В журнал, очередь, DOM, любой вывод в страницу и репозиторий ключ не попадает никогда.
@@ -84,6 +85,7 @@
 ```bash
 npm run lint     # пересобирает dist/ (prelint), затем eslint + web-ext lint по dist/firefox
 npm run check:examples  # eslint, node --check и py_compile по examples/
+npm run check:package   # сверяет dist/ (chrome, firefox, xpi) с src/ и манифестами, сам не собирает; сборка с локальным ключом падает намеренно (STORE: перед раздачей api_key обязан быть пуст)
 npm test         # юниты: внешняя сеть не нужна, нужен сокет на 127.0.0.1
 npm run e2e      # нужны npm run build, docker с образом Playwright (Chromium в нём), живой инстанс сервиса
 ```

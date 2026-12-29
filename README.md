@@ -66,7 +66,8 @@ Chrome: `chrome://extensions` → режим разработчика → «За
 - [x] Текстовая капча (M4), [примеры](examples/README.md) (M5), локализация и [документы для магазинов](docs/STORE.md) (M6)
 
 Юниты запускает `npm test`, линтеры — `npm run lint` (сначала пересобирает `dist/`), проверку примеров —
-`npm run check:examples`. Список сценариев выводит `node tools/e2e.mjs --list`.
+`npm run check:examples`, целостность собранных пакетов — `npm run check:package` (нужна собранная `dist/`;
+сборка с локальным ключом в `config/` падает намеренно). Список сценариев выводит `node tools/e2e.mjs --list`.
 Для списка и живого прогона (`npm run e2e`) нужны Docker, сборка `dist/chrome` и
 переменные окружения `ANTICAPTCHA_E2E=1`, `ANTICAPTCHA_URL`, `ANTICAPTCHA_KEY`. Без них
 обе команды печатают `skipped` и ничего не запускают.
