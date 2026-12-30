@@ -52,6 +52,8 @@ Chrome: `chrome://extensions` → режим разработчика → «За
   форма результатов.
 - [`docs/HEADLESS.md`](docs/HEADLESS.md) — как загрузить расширение в Puppeteer,
   Playwright, Camoufox/Camoucat, Selenium, nodriver и другие.
+- [`docs/MANUAL-CHECK.md`](docs/MANUAL-CHECK.md) — ручная установка обеих сборок, сценарий 2 и живой
+  прогон: проверка владельцем перед релизом.
 - [`docs/PRIOR-ART.md`](docs/PRIOR-ART.md) — готовые плагины-аналоги и что из них взято.
 - [`AGENTS.md`](AGENTS.md) — бриф реализующего агента.
 
