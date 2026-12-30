@@ -33,6 +33,8 @@
   три манифеста (`manifest.common.json` + chromium/firefox).
 - `tools/build.mjs` → `dist/chrome/` (unpacked), `dist/firefox/` (unpacked),
   `dist/firefox.xpi`. `dist/` не коммитится.
+- `tools/sign-firefox.mjs` (клиент — `tools/amo.mjs`) подписывает xpi в job `sign` релиза. К настоящему AMO из тестов и
+  локально не обращаемся: номер версии там одноразовый. Ключи и порядок — `docs/STORE.md`.
 - `fixtures/` — локальные HTML-страницы с виджетами (публичные тестовые ключи
   провайдеров). `tests/` — юниты и e2e. `examples/` — рабочие скрипты
   Puppeteer/Playwright/Selenium/nodriver/Camoucat (каталог — `camoufox/`, прежнее имя пакета),

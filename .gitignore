@@ -7,6 +7,7 @@ build/
 *.xpi
 *.crx
 .web-ext/
+signed/
 cache/
 
 # локальная конфигурация с ключом: в git не попадает

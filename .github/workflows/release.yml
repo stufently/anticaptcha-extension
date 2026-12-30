@@ -12,8 +12,57 @@ jobs:
     with:
       called: true
 
-  publish:
+  # Подпись xpi на addons.mozilla.org. Секреты лежат в environment amo, нет обоих — релиз выходит неподписанным.
+  sign:
     needs: check
+    if: github.event_name == 'push'
+    environment: amo
+    concurrency: sign-${{ github.ref }}
+    timeout-minutes: 90 # больше суммы DEADLINES из tools/amo.mjs
+    runs-on: ubuntu-latest
+    outputs:
+      signed: ${{ steps.sign.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+      # До отправки: AMO не принимает одну версию дважды, и ошибочный тег сжёг бы её номер.
+      - name: Проверка тега
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::Коммит тега не входит в origin/main"
+            exit 1
+          fi
+          node tools/release-notes.mjs "$TAG" > /dev/null
+      - uses: actions/download-artifact@v8
+        with:
+          name: extension
+          path: dist/
+      - run: npm ci --ignore-scripts
+      - name: Подпись
+        id: sign
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: node tools/sign-firefox.mjs
+      - if: steps.sign.outputs.signed == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: signed
+          path: signed/
+          if-no-files-found: error
+
+  publish:
+    needs: [check, sign]
+    # Без !cancelled() пропущенный в пробном прогоне sign пропустил бы и этот job.
+    if: ${{ !cancelled() && needs.check.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.sign.result) }}
+    env:
+      SIGNED: ${{ needs.sign.outputs.signed }}
     permissions:
       contents: write
     concurrency: release-${{ github.ref }}
@@ -30,6 +79,11 @@ jobs:
         with:
           name: extension
           path: dist/
+      - if: env.SIGNED == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: signed
+          path: signed/
       - name: Тег
         env:
           EVENT: ${{ github.event_name }}
@@ -45,7 +99,10 @@ jobs:
             exit 1
           fi
       - name: Заметки
-        run: node tools/release-notes.mjs "$TAG" > release-notes.md
+        run: |
+          flags=()
+          if [ "$SIGNED" = true ]; then flags+=(--signed); fi
+          node tools/release-notes.mjs "$TAG" "${flags[@]}" > release-notes.md
       - name: Упаковка
         run: |
           version="${TAG#v}"
@@ -55,7 +112,8 @@ jobs:
           mkdir "$out"
           cp -R dist/chrome "$staging/$chrome"
           (cd "$staging" && zip -qrX "$out/$chrome-$version.zip" "$chrome")
-          cp dist/firefox.xpi "$out/anticaptcha-extension-firefox-$version.xpi"
+          firefox="$out/anticaptcha-extension-firefox-$version"
+          if [ "$SIGNED" = true ]; then cp signed/firefox.xpi "$firefox.xpi"; else cp dist/firefox.xpi "$firefox-unsigned.xpi"; fi
           cd "$out"
           sha256sum -- *.zip *.xpi > SHA256SUMS
           sha256sum -c SHA256SUMS

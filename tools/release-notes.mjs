@@ -1,5 +1,5 @@
-// node tools/release-notes.mjs vX.Y.Z: текст релиза GitHub из CHANGELOG.md. Без зависимостей: npm ci
-// в release.yml не запускается.
+// node tools/release-notes.mjs vX.Y.Z [--signed]: текст релиза GitHub из CHANGELOG.md. Без зависимостей: job
+// publish в release.yml не запускает npm ci.
 import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -21,8 +21,15 @@ function introduction(changelog, version) {
   return text;
 }
 
-/** version — из package.json, lock — разобранный package-lock.json. Несогласованный выпуск — исключение. */
-export function releaseNotes({ tag, version, lock, changelog }) {
+const firefoxInstall = (version, signed) => signed
+  ? `xpi подписан Mozilla. Сохраните \`anticaptcha-extension-firefox-${version}.xpi\` на диск, откройте \`about:addons\` → шестерёнка → «Установить дополнение из файла» и выберите его. Дополнение остаётся после перезапуска браузера, но само не обновляется: новую версию ставьте так же.`
+  : `xpi не подписан. Сохраните \`anticaptcha-extension-firefox-${version}-unsigned.xpi\` на диск, откройте \`about:debugging\` → «Этот Firefox» → «Загрузить временное дополнение» и выберите его. Дополнение работает до перезапуска браузера.`;
+
+/**
+ * version — из package.json, lock — разобранный package-lock.json, signed — подписан ли xpi.
+ * Несогласованный выпуск — исключение.
+ */
+export function releaseNotes({ tag, version, lock, changelog, signed = false }) {
   if (!TAG.test(tag)) throw new Error('тег должен иметь вид vX.Y.Z');
   if (tag !== `v${version}`) throw new Error(`тег ${tag} не равен версии ${version} из package.json`);
   if (lock.version !== version || lock.packages?.['']?.version !== version) {
@@ -33,7 +40,7 @@ export function releaseNotes({ tag, version, lock, changelog }) {
 ## Установка
 
 - **Chrome:** распакуйте \`anticaptcha-extension-chrome-${version}.zip\` в постоянное место, откройте \`chrome://extensions\`, включите режим разработчика, нажмите «Загрузить распакованное» и выберите папку \`anticaptcha-extension-chrome\`.
-- **Firefox 142+:** xpi не подписан. Сохраните файл на диск, откройте \`about:debugging\` → «Этот Firefox» → «Загрузить временное дополнение» и выберите его. Дополнение работает до перезапуска браузера.
+- **Firefox 142+:** ${firefoxInstall(version, signed)}
 - Адрес своего сервиса anticaptcha и ключ API задайте в настройках расширения (options).
 
 Все изменения: [CHANGELOG.md](${REPOSITORY}/blob/${tag}/CHANGELOG.md)
@@ -49,6 +56,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.a
       version: JSON.parse(read('package.json')).version,
       lock: JSON.parse(read('package-lock.json')),
       changelog: read('CHANGELOG.md'),
+      signed: process.argv[3] === '--signed',
     }));
   } catch (error) {
     console.error(`release-notes: ${error.message}`);
