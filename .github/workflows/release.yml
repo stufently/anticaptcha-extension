@@ -1,0 +1,84 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch: # пробный прогон, не публикует никогда
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: ./.github/workflows/ci.yml
+    with:
+      called: true
+
+  publish:
+    needs: check
+    permissions:
+      contents: write
+    concurrency: release-${{ github.ref }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+      # Та самая сборка, что прошла проверки. npm ci здесь нет: job с правом записи чужой код не ставит.
+      - uses: actions/download-artifact@v8
+        with:
+          name: extension
+          path: dist/
+      - name: Тег
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$EVENT" = push ]; then tag="$REF_NAME"; else tag="v$(jq -r .version package.json)"; fi
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+      - name: Коммит тега входит в main
+        if: github.event_name == 'push'
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::Коммит тега не входит в origin/main"
+            exit 1
+          fi
+      - name: Заметки
+        run: node tools/release-notes.mjs "$TAG" > release-notes.md
+      - name: Упаковка
+        run: |
+          version="${TAG#v}"
+          chrome=anticaptcha-extension-chrome
+          out="$PWD/release"
+          staging="$(mktemp -d)"
+          mkdir "$out"
+          cp -R dist/chrome "$staging/$chrome"
+          (cd "$staging" && zip -qrX "$out/$chrome-$version.zip" "$chrome")
+          cp dist/firefox.xpi "$out/anticaptcha-extension-firefox-$version.xpi"
+          cd "$out"
+          sha256sum -- *.zip *.xpi > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - name: Пробный прогон
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-preview
+          path: |
+            release/
+            release-notes.md
+          if-no-files-found: error
+      - name: Публикация
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # --verify-tag сверяет только имя: тег могли перенести, пока шли проверки.
+          git fetch --quiet --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          if [ "$(git rev-parse "$TAG^{commit}")" != "$(git rev-parse HEAD)" ]; then
+            echo "::error::Тег $TAG уже указывает на другой коммит"
+            exit 1
+          fi
+          flags=()
+          case "$TAG" in v0.*) flags+=(--prerelease) ;; esac
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file release-notes.md "${flags[@]}" release/*

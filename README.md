@@ -25,6 +25,9 @@
 
 ## Сборка и установка
 
+Готовые пакеты лежат на странице [Releases](https://github.com/stufently/anticaptcha-extension/releases), там
+же шаги установки. Выпуски 0.x предварительные, xpi для Firefox не подписан. Сборка из исходников:
+
 ```bash
 npm ci
 npm run build     # dist/chrome (unpacked), dist/firefox (unpacked), dist/firefox.xpi

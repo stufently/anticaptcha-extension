@@ -828,8 +828,10 @@ anticaptcha-extension/
   юниты — `node --test`.
 - `npm run build` → `dist/chrome` (unpacked) и `dist/firefox` (+ `dist/firefox.xpi`). Прежний `dist/`
   сборка сначала удаляет.
-- `npm run lint` → сборка (`prelint`), ESLint flat config, затем `web-ext lint --source-dir dist/firefox`.
-- CI (GitHub Actions): lint → `check:examples` → unit → build. Юнитам внешняя сеть не нужна,
+- `npm run lint` → сборка (`prelint`), ESLint flat config, затем
+  `web-ext lint --source-dir dist/firefox` с `--warnings-as-errors`.
+- CI (GitHub Actions): lint (он же собирает `dist/`) → `check:examples` → unit → `check:package`,
+  проверенная `dist/` сохраняется артефактом. Юнитам внешняя сеть не нужна,
   отдельным тестам нужен loopback (сервер фикстур); e2e требует выхода к провайдерам и к сервису — отдельный job с `workflow_dispatch`,
   Chromium (Playwright, persistent context) и Firefox (`web-ext run`). Job запускают вручную, ему нужны секреты
   `ANTICAPTCHA_URL` и `ANTICAPTCHA_KEY`. Без флага `ANTICAPTCHA_E2E=1` команда `npm run e2e` печатает `skipped:` и
@@ -842,6 +844,9 @@ anticaptcha-extension/
   Проверка аргументов нужна, поскольку командная строка docker видна в `/proc` и `ps`.
   Если docker завершён сигналом, обёртка возвращает `128 + номер сигнала` и пишет в stderr
   `e2e: прогон прерван, docker завершён сигналом <имя>`.
+- Релиз (`.github/workflows/release.yml`): тег `vX.Y.Z` запускает те же проверки без e2e и публикует на GitHub
+  zip для Chrome, неподписанный xpi и `SHA256SUMS` из артефакта этих проверок. Версии 0.x помечаются
+  pre-release. Порядок выпуска и пробный прогон — `docs/STORE.md`. Приёмку §14 workflow не заменяет.
 
 ## 14. Тесты и критерии приёмки
 

@@ -112,5 +112,6 @@ M0 → M1 → M2 → M3 → M4 → M5 → M6 (SPEC §15). M3 без M2 непр�
 - Без трейлеров и упоминаний инструментов/моделей в сообщении коммита.
 - `CHANGELOG.md`: каждое изменение в `[Unreleased]`, разделы
   `### Added|Fixed|Removed — YYYY-MM-DD`. Релиз: `[X.Y.Z] — YYYY-MM-DD`,
-  версия в `package.json` и `package-lock.json`, тег `vX.Y.Z`. В `src/manifest.*.json` поля
-  `version` нет: его вписывает сборка из `package.json`.
+  вступление до первого `###` (уходит в заметки), версия в `package.json` и `package-lock.json`, тег `vX.Y.Z`:
+  релиз GitHub соберёт `release.yml`. Порядок и пробный прогон — `docs/STORE.md`, «Выпуск на GitHub».
+  В `src/manifest.*.json` поля `version` нет: его вписывает сборка из `package.json`.

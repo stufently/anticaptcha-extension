@@ -1,5 +1,15 @@
 name: CI
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: ['**'] # тег проверяет release.yml
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      called:
+        description: Вызов из другого workflow, живой e2e не запускать
+        type: boolean
+        default: true
 permissions:
   contents: read
 
@@ -12,10 +22,9 @@ jobs:
         with:
           node-version: 'lts/*'
       - run: npm ci
-      - run: npm run lint
+      - run: npm run lint # собирает dist/ (prelint), дальше её никто не меняет
       - run: npm run check:examples
       - run: npm test
-      - run: npm run build
       - run: npm run check:package
       - uses: actions/upload-artifact@v7
         with:
@@ -24,7 +33,8 @@ jobs:
           if-no-files-found: error
 
   e2e:
-    if: github.event_name == 'workflow_dispatch'
+    # При вызове из release.yml event_name — событие вызывающего, отличает его только called.
+    if: github.event_name == 'workflow_dispatch' && !inputs.called
     needs: check
     concurrency: anticaptcha-e2e
     runs-on: ubuntu-latest
