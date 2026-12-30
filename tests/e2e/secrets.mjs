@@ -89,9 +89,10 @@ function addressForms(url, { host, hostname }) {
   const withBom = raw.includes(BOM);
   const omit = withBom && omitBomPort(hostname);
   const clean = raw.replaceAll(BOM, '');
-  // Короткое написание может совпасть с началом канонического адреса.
-  const prefix = clean.length < hostname.length && hostname.startsWith(clean.toLowerCase());
-  const written = omit || (withBom && prefix) ? '' : clean;
+  // Короткое написание может совпасть с началом канонического адреса. Так бывает только у IPv4 из цифр:
+  // имя с буквами URL не удлиняет, регистр здесь не важен.
+  const prefix = clean.length < hostname.length && hostname.startsWith(clean);
+  const written = withBom && prefix ? '' : clean;
   const port = omit ? '' : digits;
   // Браузер может показать имя из конфига в Unicode.
   const unicode = PUNYCODE_LABEL.test(hostname) ? nodeUrl.domainToUnicode(hostname) : '';
