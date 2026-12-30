@@ -2,6 +2,7 @@
 // service worker — нет: сообщение самому себе не приходит. Открывать popup надо последним: вкладка со
 // страницей перестаёт быть активной, а снимок вкладки и кадры есть только у активной.
 import { LIMITS, MSG, POPUP_ID, PROTOCOL_VERSION, STATE } from '../../src/shared/constants.js';
+import { reasonKey } from '../../src/shared/reasons.js';
 import { StandError } from './captures.mjs';
 import { samplePixels } from './raster.mjs';
 import { safeState } from './safe.mjs';
@@ -15,12 +16,16 @@ const askState = ({ message, id }) => globalThis.chrome.runtime.sendMessage(mess
   .then(answer => (answer?.ok ? { state: answer.snapshot.tasks.find(task => task.taskId === id)?.state ?? null } : null));
 
 // Текст строки popup собирает из тех же ключей локали; наружу — только «есть ли такая строка».
-function hasRow({ list, type, outcome, label, id }) {
+// label — ключ строки с номером задачи, reason — ключ причины отказа: её popup пишет следующей строкой.
+function hasRow({ list, type, outcome, label, id, reason }) {
   const { i18n } = globalThis.chrome;
-  const wanted = [type, i18n.getMessage(outcome), i18n.getMessage(label, [id])];
+  const wanted = [type, i18n.getMessage(outcome)];
+  if (label) wanted.push(i18n.getMessage(label, [id]));
+  const detail = reason && i18n.getMessage(reason);
   return [...globalThis.document.querySelectorAll(`#${list} > li`)].some(row => {
     const parts = row.textContent.split(' · ');
-    return wanted.every(part => part && parts.includes(part));
+    if (!wanted.every(part => part && parts.includes(part))) return false;
+    return !reason || Boolean(detail && row.nextElementSibling?.textContent === detail);
   });
 }
 
@@ -40,6 +45,12 @@ export async function openPopup(context, extensionId, readCaptures) {
     /** Видит ли человек в popup эту задачу с этим исходом. */
     shows: (taskId, type, state) => popup.evaluate(hasRow, { list: POPUP_ID.TASKS, type, outcome: OUTCOME_KEY[state],
       label: 'row_task', id: String(taskId).slice(0, LIMITS.TASK_ID_CHARS) }),
+    /** Видит ли человек отказ по виджету и под ним причину cause (строку REASON). Номера у задачи может не быть. */
+    showsFailure(type, cause) {
+      const reason = reasonKey(cause);
+      if (!reason) throw new StandError('причина не из словаря');
+      return popup.evaluate(hasRow, { list: POPUP_ID.TASKS, type, outcome: 'outcome_failed', reason });
+    },
     captures() {
       if (!readCaptures) throw new StandError('счётчик снимков не заказан: open(…, …, { captures: true })');
       return readCaptures(popup);

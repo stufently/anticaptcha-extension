@@ -20,7 +20,7 @@ const showState = (widget, state) =>
   widget.evaluate((node, [name, value]) => node.setAttribute(name, value), [DOM_ATTR.STATE, state]);
 
 test('битый ключ: failed в пределах max_wait_s, страница не висит в working', async ({ open }) => {
-  const { page, service, submits } = await open('turnstile.html', {
+  const { page, service, submits, background } = await open('turnstile.html', {
     api_key: FAKE_KEY, max_wait_s: MAX_WAIT_S,
   });
   const widget = await waitForState(page, { type: 'turnstile', state: 'failed' });
@@ -48,6 +48,10 @@ test('битый ключ: failed в пределах max_wait_s, страниц
   if (LIVE) {
     expect(service.attempts.map(({ status }) => status), '401 не повторяем').toEqual([HTTP_STATUS.UNAUTHORIZED]);
   }
+
+  // Последним: вкладка со страницей перестаёт быть активной.
+  const popup = await background();
+  await eventually(() => popup.showsFailure('turnstile', cause), 'popup показал отказ и его причину').toBe(true);
 });
 
 test('show_indicator=false: значка нет ни в одном состоянии', async ({ open }) => {
