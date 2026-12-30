@@ -4,6 +4,12 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { ROOT } from './paths.mjs';
 
+// Сервис отвергает неразрешимые имена (docs/API.md), поэтому captcha-fixture.invalid
+// не годится. На настоящий example.com запросы не уходят: в Chromium адрес подменяет правило
+// host-resolver-rules, в Firefox — /etc/hosts контейнера (tools/e2e.mjs), а воркер сервиса в
+// render_mode=widget страницу не грузит. Константа здесь: обёртке Playwright не нужен.
+export const FIXTURE_HOST = 'example.com';
+
 const SERVER_TIMEOUT_MS = 10_000;
 
 export async function serveFixtures(port = 0) {

@@ -87,12 +87,14 @@ npm run lint     # пересобирает dist/ (prelint), затем eslint +
 npm run check:examples  # eslint, node --check и py_compile по examples/
 npm run check:package   # сверяет dist/ (chrome, firefox, xpi) с src/ и манифестами, сам не собирает; сборка с локальным ключом падает намеренно (STORE: перед раздачей api_key обязан быть пуст)
 npm test         # юниты: внешняя сеть не нужна, нужен сокет на 127.0.0.1
-npm run e2e      # нужны npm run build, docker с образом Playwright (Chromium в нём), живой инстанс сервиса
+npm run e2e      # нужны обе сборки dist/chrome и dist/firefox (npm run build), docker с образом Playwright (Chromium и Firefox в нём), живой инстанс сервиса
 ```
 
 `npm run e2e` читает `ANTICAPTCHA_E2E=1`, `ANTICAPTCHA_URL`, `ANTICAPTCHA_KEY`;
-без них e2e пропускается. Фикстуры для браузерных типов должны отдаваться с
-публичного имени: SSRF-guard сервиса отвергает loopback и приватные адреса,
+без флага даже с `--list` команда печатает `skipped` и выходит с кодом 0, с флагом и без адреса или ключа — ошибка. Стенд запускает
+Chromium и ветку Firefox (`web-ext run` + WebDriver BiDi). Обёртка сама добавляет
+`--add-host example.com:127.0.0.1` и `--init`; при ручном `docker run` нужны оба.
+Фикстуры для браузерных типов должны отдаваться с публичного имени: SSRF-guard сервиса отвергает loopback и приватные адреса,
 поэтому `http://localhost` как `page_url` не работает.
 
 Зелёные тесты — не довод. Перед «готово»: обе сборки ставятся вручную

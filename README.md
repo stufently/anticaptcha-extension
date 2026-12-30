@@ -67,10 +67,15 @@ Chrome: `chrome://extensions` → режим разработчика → «За
 
 Юниты запускает `npm test`, линтеры — `npm run lint` (сначала пересобирает `dist/`), проверку примеров —
 `npm run check:examples`, целостность собранных пакетов — `npm run check:package` (нужна собранная `dist/`;
-сборка с локальным ключом в `config/` падает намеренно). Список сценариев выводит `node tools/e2e.mjs --list`.
-Для списка и живого прогона (`npm run e2e`) нужны Docker, сборка `dist/chrome` и
-переменные окружения `ANTICAPTCHA_E2E=1`, `ANTICAPTCHA_URL`, `ANTICAPTCHA_KEY`. Без них
-обе команды печатают `skipped` и ничего не запускают.
+сборка с локальным ключом в `config/` падает намеренно).
+
+Перед `npm run e2e` подготовьте обе сборки (`dist/chrome` и `dist/firefox`) командой `npm run build`.
+Даже при фильтре по Chromium общий этап `global-setup` копирует оба пакета.
+
+Для живого прогона и списка сценариев (`node tools/e2e.mjs --list`) нужны Docker и переменные
+`ANTICAPTCHA_E2E=1`, `ANTICAPTCHA_URL`, `ANTICAPTCHA_KEY`. Список выводит Playwright внутри контейнера.
+Без `ANTICAPTCHA_E2E=1` обе команды печатают `skipped` и выходят с кодом 0 до запуска Docker.
+С флагом, но без адреса или ключа обёртка называет недостающие переменные и выходит с кодом 1.
 
 ## Лицензия
 

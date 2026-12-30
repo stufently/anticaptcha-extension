@@ -8,12 +8,15 @@ const HTTP_OK = 200;
 const filled = value => typeof value === 'string' && value.trim() !== '';
 
 export function createServiceReader({ url, key, taskPath, fetchImpl = globalThis.fetch }) {
+  const baseUrl = url.trim().replace(/\/+$/, '');
+  const authorization = `Bearer ${key.trim()}`;
+
   async function fetchTask(taskId) {
     let status = null;
     let body;
     try {
-      const response = await fetchImpl(`${url}${taskPath}/${taskId}`, {
-        headers: { Authorization: `Bearer ${key}` },
+      const response = await fetchImpl(`${baseUrl}${taskPath}/${taskId}`, {
+        headers: { Authorization: authorization },
         redirect: 'error', // как у расширения: с редиректом ушёл бы и ключ
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });

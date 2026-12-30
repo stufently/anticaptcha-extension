@@ -1,6 +1,7 @@
 import { cp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BAKED_PATH } from '../../src/shared/constants.js';
+import { packageSnapshot, snapshotPackage } from './firefox.mjs';
 import { assertTreeClean, inside, openRunDir, ROOT } from './paths.mjs';
 
 // Каталог уже заведён загрузкой конфига, убирает его выход процесса (paths.mjs): teardown не нужен.
@@ -14,4 +15,5 @@ export default async function globalSetup({ projects }) {
   await cp(join(ROOT, 'dist/chrome'), dist, { recursive: true });
   // В сборку мог попасть локальный конфиг с ключом: каждый тест вписывает свой.
   await rm(join(dist, BAKED_PATH), { force: true });
+  await snapshotPackage(packageSnapshot(dir)); // то же для Firefox
 }

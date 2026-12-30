@@ -10,17 +10,14 @@ import { watchEvents } from './journal.mjs';
 import { openRunDir } from './paths.mjs';
 import { guardExpect, readWidget } from './safe.mjs';
 import { scrubErrors, secretsFrom } from './secrets.mjs';
-import { serveFixtures } from './serve.mjs';
+import { FIXTURE_HOST, serveFixtures } from './serve.mjs';
 import { createServiceReader } from './service.mjs';
 import { watchImages, watchService, watchSubmits } from './watch.mjs';
 
 /** Узлы и страницы в проверки не передаём: их разметка попала бы в отчёт (safe.mjs). */
 export const expect = guardExpect(playwrightExpect);
 
-// Сервис отвергает неразрешимые имена (docs/API.md), поэтому captcha-fixture.invalid
-// не годится. На настоящий example.com запросы не уходят: браузер подменяет адрес
-// правилом host-resolver-rules, а воркер сервиса в render_mode=widget страницу не грузит.
-export const FIXTURE_HOST = 'example.com';
+export { FIXTURE_HOST };
 export const FAKE_KEY = `ac_${'0'.repeat(32)}`;
 
 const { ANTICAPTCHA_E2E, ANTICAPTCHA_URL, ANTICAPTCHA_KEY } = process.env;
