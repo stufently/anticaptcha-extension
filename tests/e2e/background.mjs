@@ -25,10 +25,12 @@ function hasRow({ list, type, outcome, label, id, reason }) {
   return [...globalThis.document.querySelectorAll(`#${list} > li`)].some(row => {
     const parts = row.textContent.split(' · ');
     if (!wanted.every(part => part && parts.includes(part))) return false;
+    // Совпавший текст, скрытый стилями, человек не видит.
+    const seen = node => node?.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+    if (!seen(row)) return false;
     if (!reason) return true;
     const next = row.nextElementSibling;
-    const seen = [row, next].every(node => node?.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
-    return Boolean(detail && seen && next.textContent === detail);
+    return Boolean(detail && seen(next) && next.textContent === detail);
   });
 }
 

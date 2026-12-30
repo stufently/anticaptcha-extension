@@ -17,6 +17,9 @@ test('стенд видит в popup именно ту задачу и имен�
   t.mock.timers.enable({ apis: ['setInterval'] });
   useLocale('en');
   const { window } = new JSDOM(readFileSync(new URL('../../src/popup/popup.html', import.meta.url), 'utf8'));
+  // checkVisibility в jsdom нет: скрытие стилями задаёт сам тест.
+  const hidden = new Set();
+  window.Element.prototype.checkVisibility = function checkVisibility() { return !hidden.has(this); };
   Object.assign(globalThis, { window, document: window.document });
   const reply = { ok: true, config: { api_base_url: 'https://anticaptcha.example.com', hasKey: true }, snapshot: { tasks: TASKS } };
   Object.assign(globalThis.chrome, { tabs: { query: async () => [] },
@@ -32,5 +35,7 @@ test('стенд видит в popup именно ту задачу и имен�
     [7, 'turnstile', STATE.INJECTED, false], [7, 'hcaptcha', STATE.PAGE_PASSED, false], [9, 'turnstile', STATE.PAGE_PASSED, false],
   ]) assert.equal(await popup.shows(taskId, type, state), shown, `${taskId} ${type} ${state}`);
   assert.deepEqual([await popup.stateOf(7), await popup.stateOf(9)], [STATE.PAGE_PASSED, NO_TASK]);
+  for (const row of window.document.querySelectorAll('li')) hidden.add(row);
+  assert.equal(await popup.shows(7, 'turnstile', STATE.PAGE_PASSED), false, 'строка скрыта стилями');
   assert.throws(() => popup.captures(), /счётчик снимков не заказан/);
 });
