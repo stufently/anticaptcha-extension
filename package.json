@@ -10,7 +10,8 @@
     "lint": "eslint src tools tests && web-ext lint --source-dir dist/firefox --artifacts-dir .web-ext --warnings-as-errors",
     "check:examples": "eslint examples && node tools/check-examples.mjs",
     "check:package": "node tools/check-package.mjs",
-    "test": "node --test tests/unit/*.test.js",
+    "test": "node --test --test-concurrency=6 tests/unit/*.test.js",
+    "test:fast": "node --test --test-concurrency=6 $(ls tests/unit/*.test.js | grep -vE '/(content|m4fix16-content|m4fix28-deadline|m4fix11-run-dir|m4fix17-args|firefox-stand|package-check|sign-firefox)[.]test')",
     "e2e": "node tools/e2e.mjs"
   },
   "devDependencies": {

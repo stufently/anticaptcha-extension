@@ -13,10 +13,9 @@ const WIDGET = `<form><fieldset><div id="box" class="cf-turnstile" data-sitekey=
 const CODE = '<input id="field" type="text" name="code">';
 const PICTURE = '<img id="box" alt="captcha" src="/captcha.php?sid=1">';
 const TEXT = `<form>${PICTURE}<fieldset>${CODE}</fieldset>${GO}</form>`;
-const DELAY_MS = 60;
+const DELAY_MS = 60; // ни с одним сроком из TIMING не совпадает
 const LONG_TIMER_MS = 1000;
 const FILL_ONLY = { auto_submit: false, submit_delay_ms: 0 };
-const SLOW = { auto_submit: true, submit_delay_ms: 200 }; // тест успевает вмешаться до отправки
 const queued = (taskId = null, state = 'queued') => ({ ok: true, task: { taskId, state } });
 
 // browser-shim читает globalThis.chrome один раз, поэтому заглушка делегирует активному контексту.
@@ -30,13 +29,19 @@ globalThis.chrome = {
   },
 };
 
-const pause = (ms = 0) => new Promise(resolve => { setTimeout(resolve, ms); });
+const realSetTimeout = globalThis.setTimeout;
+const pause = (ms = 0) => new Promise(resolve => { realSetTimeout(resolve, ms); });
 const settle = async (rounds = 20) => { for (let i = 0; i < rounds; i += 1) await pause(); };
-const until = async check => { for (let i = 0; i < 400 && !check(); i += 1) await pause(5); };
+// Отсчёт submit_delay_ms в content.js запускаем руками: с настоящими часами на занятой машине он истекал
+// раньше, чем тест успевал вмешаться.
+const delayed = [];
+globalThis.setTimeout = (fn, ms, ...args) => (ms === DELAY_MS ? delayed.push(fn) : realSetTimeout(fn, ms, ...args));
+const submitDelay = async () => { delayed.splice(0).forEach(fn => fn()); await settle(); };
 const windows = [];
 const realSetInterval = globalThis.setInterval;
 test.after(() => {
   globalThis.setInterval = realSetInterval;
+  globalThis.setTimeout = realSetTimeout;
   windows.forEach(win => win.close());
 });
 
@@ -48,6 +53,7 @@ async function load(body, {
   config = { auto_submit: true, submit_delay_ms: DELAY_MS }, detected = () => queued(), mute = null,
   departed = { ok: true },
 } = {}) {
+  delayed.length = 0; // сроки прежних страниц
   const { window: win } = new JSDOM(`<body>${body}</body>`,
     { url: 'https://example.com/form', virtualConsole: new VirtualConsole() });
   windows.push(win);
@@ -194,7 +200,7 @@ test('поле, которое браузер не отправит, авто-с
       await ctx.solve(7, answer);
       assert.equal(ctx.attempts.length, 0, 'идёт submit_delay_ms');
       change(ctx);
-      await pause(DELAY_MS * 2);
+      await submitDelay();
       assert.equal(ctx.attempts.length, sent, `${kind}: ${name}`);
     }
   }
@@ -242,13 +248,13 @@ test('каждая попытка на том же виджете заверша
 test('форма уже уходила: новая попытка не ждёт прежней и не отчитывается по её таймеру', async () => {
   const ctx = await load(TEXT);
   await ctx.solve(7, { text: 'AB12' });
-  await pause(DELAY_MS * 2);
+  await submitDelay();
   assert.deepEqual([ctx.attempts.length, ctx.events], [1, []], 'ушла, ждём навигацию');
   await ctx.manual();
   await ctx.solve(8, { text: 'CD34' });
   ctx.runLong(TIMING.NAV_WAIT_MS);
   assert.deepEqual(ctx.events, [], 'таймер прежней попытки');
-  await pause(DELAY_MS * 2);
+  await submitDelay();
   assert.deepEqual([ctx.attempts.length, ctx.events], [1, [['solved', 8, false]]]);
 });
 
@@ -265,7 +271,7 @@ test('image_text: успех — только если после обработ
     const field = ctx.$('field');
     field.addEventListener('change', () => handler(field));
     await ctx.solve(7, { text: 'AB12' });
-    await pause(DELAY_MS * 2);
+    await submitDelay();
     const state = error ? 'failed' : 'injected';
     assert.deepEqual([ctx.view(), ctx.reports(), field.value], [[state, error], [state], value], name);
     assert.deepEqual([ctx.attempts.length, ctx.events], error ? [0, [['failed', 7, error]]] : [1, []], name);
@@ -322,7 +328,7 @@ test('image_text: обработчик сам отправил форму и о�
     prepare(ctx);
     ctx.$('field').addEventListener(type, event => { if (event.target.value) handler(event); });
     await ctx.solve(7, { text: 'AB12' });
-    await pause(DELAY_MS * 2);
+    await submitDelay();
     const state = error ? 'failed' : 'injected';
     assert.deepEqual([ctx.view(), ctx.reports(), ctx.departures(), ctx.events], [[state, error], [state], departures, events], name);
   }
@@ -349,12 +355,12 @@ test('ответ исчез из поля до авто-сабмита: отка
     ['текст: AJAX на нашу отправку', TEXT, text, ajax, none, null],
     ['виджет: токен забрал колбэк', CALLBACK, token, take, none, null],
   ]) {
-    const ctx = await load(body, { config: SLOW });
+    const ctx = await load(body);
     prepare(ctx);
     await ctx.solve(7, answer);
     assert.deepEqual([ctx.reports(), ctx.events], [['injected'], []], `${name}: идёт submit_delay_ms`);
     change(ctx);
-    await pause(SLOW.submit_delay_ms * 1.5);
+    await submitDelay();
     const events = departures.length ? [] : SOLVED;
     assert.deepEqual([ctx.view(), ctx.reports(), ctx.departures(), ctx.events], error
       ? [['failed', error], ['injected', 'failed'], [], [['failed', 7, error]]]
@@ -408,12 +414,12 @@ test('виджет без своей формы: solved только с отве
     ['виджет перенесли, ответ на месте', MOVED, token, move(none), none, null],
     ['виджет перенесли и очистили', MOVED, token, move(clear), none, REASON.NOT_DELIVERED],
   ]) {
-    const ctx = await load(body, { config: SLOW });
+    const ctx = await load(body);
     prepare(ctx);
     await ctx.solve(7, answer);
     assert.deepEqual([ctx.reports(), ctx.events], [['injected'], []], `${name}: идёт submit_delay_ms`);
     change(ctx);
-    await until(() => ctx.events.length === 1);
+    await submitDelay();
     assert.deepEqual([ctx.view(), ctx.reports(), ctx.events, ctx.attempts.length], error
       ? [['failed', error], ['injected', 'failed'], [['failed', 7, error]], 0]
       : [['injected', null], ['injected'], SOLVED, body === FOREIGN && change === sendAjax ? 1 : 0], name);
@@ -421,7 +427,7 @@ test('виджет без своей формы: solved только с отве
     repair(ctx);
     await ctx.manual();
     await ctx.solve(8, answer);
-    await until(() => ctx.events.length === 2);
+    await submitDelay();
     assert.deepEqual([ctx.view(), ctx.events.at(-1), ctx.attempts.length], [['injected', null], ['solved', 8, false], 0], `${name}: повтор`);
   }
 });
@@ -505,7 +511,7 @@ test('ручной повтор: события и сообщения фону �
       await ctx.solve(7, { text: 'AB12' });
       await ctx.manual();
       await ctx.solve(8, { text: 'CD34' });
-      await pause(DELAY_MS * 2);
+      await submitDelay();
     }, ['injected', null], [7], [['solved', 8, false]]],
     ['форма ушла в первой попытке, во второй поле очистили', TEXT, {}, async ctx => {
       submitOnce(ctx);
@@ -522,33 +528,33 @@ test('ручной повтор: события и сообщения фону �
       await ctx.solve(7, { text: 'AB12' });
     }, ['failed', REASON.NOT_DELIVERED], [], [failed(7, REASON.NOT_DELIVERED)]],
     ['поле очистили, пока фон думает над повтором', WIDGET,
-      { config: SLOW, detected: n => (n === 1 ? queued() : new Promise(() => {})) }, async ctx => {
+      { detected: n => (n === 1 ? queued() : new Promise(() => {})) }, async ctx => {
         await ctx.solve(7, { token: TOKEN });
         await ctx.manual();
         ctx.$('field').value = '';
-        await pause(SLOW.submit_delay_ms * 1.5);
+        await submitDelay();
       }, ['injected', null], [], []],
     // Срок отправки остался от первой попытки: пустое поле второй, ещё не решённой, — не отказ.
-    ['виджет без формы: поле очистили, пока вторая задача решается', WIDGET.replace(/<\/?form>/g, ''), { config: SLOW }, async ctx => {
+    ['виджет без формы: поле очистили, пока вторая задача решается', WIDGET.replace(/<\/?form>/g, ''), {}, async ctx => {
       await ctx.solve(7, { token: TOKEN });
       await ctx.manual();
       await ctx.update('submitted', 8);
       await ctx.update('polling', 8);
       ctx.$('field').value = '';
-      await pause(SLOW.submit_delay_ms * 1.5);
+      await submitDelay();
     }, ['polling', null], [], []],
     ['AJAX забрал ответ, а повтору фон вернул ту же задачу', WIDGET,
-      { config: SLOW, detected: n => (n === 1 ? queued() : queued(7, 'injected')) }, async ctx => {
+      { detected: n => (n === 1 ? queued() : queued(7, 'injected')) }, async ctx => {
         ajax(ctx);
         await ctx.solve(7, { token: TOKEN });
         ctx.win.document.querySelector('form').requestSubmit();
         await ctx.manual();
-        await pause(SLOW.submit_delay_ms * 1.5);
+        await submitDelay();
       }, ['injected', null], [], SOLVED],
     // Отказали повтору, а не задаче 7: её проход страница ещё узнает.
     ['фон отказал повтору, прежняя задача прошла', TEXT, { detected: refuseRetry }, async ctx => {
       await ctx.solve(7, { text: 'AB12' });
-      await pause(DELAY_MS * 2);
+      await submitDelay();
       await ctx.manual();
       ctx.$('field').value = ''; // иначе детектор не узнает перерисованную картинку
       ctx.$('box').replaceWith(ctx.$('box').cloneNode());
