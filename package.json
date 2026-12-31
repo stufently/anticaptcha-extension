@@ -3,15 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": { "node": "^22.22.2 || ^24.15.0 || >=26.0.0" },
   "scripts": {
     "build": "node tools/build.mjs",
     "prelint": "npm run build",
     "lint": "eslint src tools tests && web-ext lint --source-dir dist/firefox --artifacts-dir .web-ext --warnings-as-errors",
     "check:examples": "eslint examples && node tools/check-examples.mjs",
     "check:package": "node tools/check-package.mjs",
-    "test": "node --test --test-concurrency=6 tests/unit/*.test.js",
-    "test:fast": "node --test --test-concurrency=6 $(ls tests/unit/*.test.js | grep -vE '/(content|m4fix16-content|m4fix28-deadline|m4fix11-run-dir|m4fix17-args|firefox-stand|package-check|sign-firefox)[.]test')",
+    "test": "node --test --test-concurrency=8 tests/unit/*.test.js",
+    "test:fast": "node --test --test-concurrency=8 $(ls tests/unit/*.test.js | grep -vE '/(content(-image|-lifecycle)?|m4fix16-content|deadline|m4fix11-run-dir|m4fix17-args|firefox-stand|package-check|sign-firefox)[.]test')",
     "e2e": "node tools/e2e.mjs"
   },
   "devDependencies": {

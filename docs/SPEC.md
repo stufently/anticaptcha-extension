@@ -823,9 +823,9 @@ anticaptcha-extension/
 └── CHANGELOG.md
 ```
 
-- Node ≥ 20 LTS (сверить с `engines` на момент сборки), без фреймворков в рантайме;
+- Node 22.22.2+, 24.15+ или 26+ (`engines` в `package.json`, граница — от `jsdom`), без фреймворков в рантайме;
   dev-зависимости: `esbuild`, `eslint` (с `@eslint/js` и `globals`), `jsdom`, `playwright`, `web-ext`;
-  юниты — `node --test`, по шесть файлов сразу. `npm run test:fast` — неполный набор для быстрой проверки,
+  юниты — `node --test`, по восемь файлов сразу. `npm run test:fast` — неполный набор для быстрой проверки,
   CI его не использует.
 - `npm run build` → `dist/chrome` (unpacked) и `dist/firefox` (+ `dist/firefox.xpi`). Прежний `dist/`
   сборка сначала удаляет.

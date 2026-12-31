@@ -89,7 +89,7 @@ npm run lint     # пересобирает dist/ (prelint), затем eslint +
 npm run check:examples  # eslint, node --check и py_compile по examples/
 npm run check:package   # сверяет dist/ (chrome, firefox, xpi) с src/ и манифестами, сам не собирает; сборка с локальным ключом падает намеренно (STORE: перед раздачей api_key обязан быть пуст)
 npm test         # юниты: внешняя сеть не нужна, нужен сокет на 127.0.0.1
-npm run test:fast  # по ходу работы: без восьми долгих файлов. Перед коммитом — полный npm test, CI гоняет его же
+npm run test:fast  # по ходу работы: без долгих файлов. Перед коммитом — полный npm test, CI гоняет его же
 npm run e2e      # нужны обе сборки dist/chrome и dist/firefox (npm run build), docker с образом Playwright (Chromium и Firefox в нём), живой инстанс сервиса
 ```
 
