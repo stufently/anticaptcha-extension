@@ -6,7 +6,7 @@
   "engines": { "node": "^22.22.2 || ^24.15.0 || >=26.0.0" },
   "scripts": {
     "build": "node tools/build.mjs",
-    "prelint": "npm run build",
+    "prelint": "node tools/compat/check.mjs && npm run build",
     "lint": "eslint src tools tests && web-ext lint --source-dir dist/firefox --artifacts-dir .web-ext --warnings-as-errors",
     "check:examples": "eslint examples && node tools/check-examples.mjs",
     "check:package": "node tools/check-package.mjs",
@@ -15,6 +15,7 @@
     "e2e": "node tools/e2e.mjs"
   },
   "devDependencies": {
+    "domutils": "file:./tools/compat",
     "@eslint/js": "10.0.1",
     "esbuild": "0.28.2",
     "eslint": "10.17.0",
@@ -24,6 +25,8 @@
     "web-ext": "10.10.0"
   },
   "overrides": {
+    "parse5": "8.1.1",
+    "domutils@3": "file:./tools/compat",
     "cheerio": {
       "css-what": "8.1.0"
     },
